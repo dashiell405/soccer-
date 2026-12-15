@@ -471,10 +471,13 @@ function startMatch(room) {
     teams: buildTeamKits(findTeam(room.blueTeam), findTeam(room.redTeam)),
     weather: (typeof opt === "function" && opt("weather")) || "clear",
     night: typeof opt === "function" && !!opt("night"),
+    stadium: (typeof opt === "function" && opt("stadium")) || "grass",
   });
   for (const m of room.members.values()) {
     if (!m.team) continue;
     room.sim.addController(m.id, m.name, m.team);
+    if (m.local) room.sim.setCelebration(m.id, (typeof opt === "function" && opt("celebration")) || "slide", true);
+    else if (m.celeb) room.sim.setCelebration(m.id, m.celeb, false);
     if (!m.connected) room.sim.setConnected(m.id, false);
   }
   room.sim.start();
@@ -541,7 +544,17 @@ function handleFrom(member, msg) {
       deliver(member, { t: "pong", ts: msg.ts });
       break;
     case "input":
+      if (typeof msg.celeb === "string") {
+        member.celeb = msg.celeb;
+        if (room.sim) room.sim.setCelebration(member.id, msg.celeb, !!member.local);
+      }
       if (room.sim && member.team) room.sim.setInput(member.id, msg);
+      break;
+    case "celeb":
+      if (typeof msg.celeb === "string") {
+        member.celeb = msg.celeb;
+        if (room.sim) room.sim.setCelebration(member.id, msg.celeb, !!member.local);
+      }
       break;
     case "press":
       if (room.sim && member.team) room.sim.press(member.id, msg.a);
@@ -681,9 +694,11 @@ function onIncoming(conn) {
     }
     connMember.set(conn, m);
     hearFrom(m);
+    if (typeof msg.celeb === "string") m.celeb = msg.celeb;
     if (hosted.sim && m.team) {
       hosted.sim.addController(m.id, m.name, m.team);
       hosted.sim.setConnected(m.id, true);
+      if (m.celeb) hosted.sim.setCelebration(m.id, m.celeb, false);
     }
     sendJoined(hosted, m);
     showNotice(m.name + " joined the room.", true);
@@ -858,7 +873,8 @@ function openGuest(code, name, token, attempt) {
       if (gen !== generation) return;
       lastHeard = Date.now();
       const deviceId = thisDeviceId();
-      try { conn.send({ t: "join", code, name, token: token || undefined, deviceId: deviceId || undefined }); } catch (e) { giveUp(MSG.ice); }
+      const celeb = (typeof opt === "function" && opt("celebration")) || "slide";
+      try { conn.send({ t: "join", code, name, token: token || undefined, deviceId: deviceId || undefined, celeb: celeb }); } catch (e) { giveUp(MSG.ice); }
     });
     conn.on("data", (raw) => {
       if (gen !== generation) return;

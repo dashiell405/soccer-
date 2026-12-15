@@ -762,7 +762,7 @@ function resolveMatchSeconds(opts) {
 const THROW_WIND = 0.42;          // seconds with the ball going up and back
 const THROW_RELEASE = 0.70;       // when the ball leaves the hands
 const THROW_DONE = 1.00;          // arms finish their follow-through
-const GOAL_CELEBRATION_TIME = 5.5; // seconds of celebrating after a goal (tap / any key skips)
+const GOAL_CELEBRATION_TIME = 7.2; // replay, then a couple of seconds of the celebration (tap / any key skips)
 
 // Players
 const PLAYER_R = 11;               // collision radius (at the feet)
@@ -814,7 +814,17 @@ function rollWeather(raw) {
   if (raw === "random") return WEATHER_KINDS[Math.floor(Math.random() * WEATHER_KINDS.length)];
   return WEATHER_KINDS.indexOf(raw) >= 0 ? raw : "clear";
 }
-function setMatchAtmosphere(game, raw, night) {
+const STADIUM_KINDS = ["grass", "beach", "snow", "night"];
+function cleanStadium(raw) {
+  return STADIUM_KINDS.indexOf(raw) >= 0 ? raw : "grass";
+}
+// Goal celebrations the player can pick. Saved on the device.
+// slide = knee slide, flip = a front flip, spin = a jump spin, point = point to the sky.
+const CELEB_KINDS = ["slide", "flip", "spin", "point"];
+function cleanCelebration(raw) {
+  return CELEB_KINDS.indexOf(raw) >= 0 ? raw : "slide";
+}
+function setMatchAtmosphere(game, raw, night, stadium) {
   if (!game) return;
   const pick = raw || "clear";
   if (game._weatherPick !== pick) {
@@ -829,7 +839,11 @@ function setMatchAtmosphere(game, raw, night) {
       game.windY = 0;
     }
   }
-  game.night = !!night;
+  if (stadium != null) game.stadium = cleanStadium(stadium);
+  else if (!game.stadium) game.stadium = "grass";
+  // The night stadium is always under the lights. Other pitches still
+  // follow the Night game switch, so weather and night keep working.
+  game.night = !!night || game.stadium === "night";
 }
 
 // Short commentary. Placeholders are filled with team names and the
@@ -1111,7 +1125,7 @@ function formatClock(s) {
 const STATE_NAMES = ["run", "slide", "dive", "down"];
 const STATE_CODES = { run: 0, slide: 1, dive: 2, down: 3 };
 const SKILL_LIST = [null, "stepover", "spin", "flick", "burst", "finesse"];
-const CELEBRATIONS = ["slide", "spin", "plane", "pile"];   // knee slide, spin, airplane arms, pile-on
+const CELEBRATIONS = ["slide", "flip", "spin", "point"];   // knee slide, flip, jump spin, point to the sky
 // Shared by the offline game, the server and the browser: the default rules
 const DEFAULT_RULES = { offside: true, cards: true };
 
@@ -1197,9 +1211,10 @@ function createSim(opts = {}) {
     windX: 0,
     windY: 0,
     night: false,
+    stadium: "grass",
     halfSaid: false,
   };
-  setMatchAtmosphere(game, opts.weather || "clear", !!opts.night);
+  setMatchAtmosphere(game, opts.weather || "clear", !!opts.night, opts.stadium || "grass");
   let roster = [];   // both teams (including anyone sent off)
   let players = [];  // players still on the pitch
   // The referee and two assistant referees. They never touch the ball.
@@ -2487,12 +2502,16 @@ function aiDecide(p, dt) {
     if (game.phase === "goal" && ce && ce.scorer) {
       const sc = ce.scorer;
       if (p === sc) {
-        // celebrate! run toward the corner flag (airplane = fly around in circles)
+        // celebrate! run toward the corner, then hold the chosen move
         const spot = ce.spot;
         if (ce.type === "plane" && dist(p, spot) < 60) {
           const a = game.time * 3;
           return { x: spot.x + Math.cos(a) * 55 - T.dir * 40, y: spot.y + Math.sin(a) * 40 * (spot.y < PITCH.cy ? 1 : -1) + (spot.y < PITCH.cy ? 50 : -50), sprint: false };
         }
+        if ((ce.type === "flip" || ce.type === "spin" || ce.type === "point") && ce.t > 0.45) {
+          return { x: p.x, y: p.y, sprint: false };
+        }
+        if (ce.type === "slide") return { x: spot.x, y: spot.y, sprint: ce.t < 0.3 };
         return { x: spot.x, y: spot.y, sprint: true };
       }
       if (p.team === sc.team && p.role !== "GK" && ce.t > 0.8) {
@@ -3031,6 +3050,18 @@ function goDead(type, team, spot, taker = null, extra = {}) {
   say(extra.label || names[type], type === "penalty" ? "#ff4d4d" : "#ffd33d", type === "penalty" ? 2.6 : 1.8);
 }
 
+// Whose celebration? A human on the scoring side uses the one they saved.
+// The computer does a knee slide. Online, each phone sends its own choice.
+function celebrationFor(team, scorer) {
+  const humans = controllers.filter((c) => c.team === team && !c.cpu);
+  if (!humans.length) return "slide";
+  const pick = humans.find((c) => scorer && c.active === scorer) || humans[0];
+  if (pick.localCeleb && typeof opt === "function") return cleanCelebration(opt("celebration"));
+  if (pick.celeb) return cleanCelebration(pick.celeb);
+  const shared = humans.every((c) => !c.localCeleb && !c.celeb);
+  if (shared && typeof opt === "function") return cleanCelebration(opt("celebration"));
+  return "slide";
+}
 function scoreGoal(team, side) {
   game.score[team]++;
   game.lastScorer = team;
@@ -3069,7 +3100,7 @@ function scoreGoal(team, side) {
   const T = TEAMS[team];
   const top = scorer ? scorer.y < PITCH.cy : true;
   game.celebration = scorer ? {
-    scorer, t: 0, type: CELEBRATIONS[Math.floor(Math.random() * CELEBRATIONS.length)],
+    scorer, t: 0, type: celebrationFor(team, scorer),
     spot: { x: T.targetGoalX - T.dir * 70, y: top ? PITCH.top + 45 : PITCH.bottom - 45 },
   } : null;
   cancelCharging();
@@ -3853,7 +3884,7 @@ function update(dt) {
     let c = findController(id);
     if (!c) {
       c = { id, name, team, cpu: false, input: { mx: 0, my: 0, sprint: false, shoot: false, pass: false },
-            presses: [], active: null, charging: null, held: 0, switchLock: 0 };
+            presses: [], active: null, charging: null, held: 0, switchLock: 0, celeb: null, localCeleb: false };
       controllers.push(c);
     } else { c.name = name; c.team = team; c.cpu = false; }
     return c;
@@ -3922,6 +3953,7 @@ function update(dt) {
     return {
       teams: game.teams, rules: game.rules, timeLimit: game.timeLimit, knockout: game.knockout, matchType: game.matchType,
       weather: game.weather || "clear", wind: [game.windX || 0, game.windY || 0], night: !!game.night,
+      stadium: game.stadium || "grass",
     };
   }
 
@@ -4133,6 +4165,12 @@ function update(dt) {
         return game.admin;
       }
       return a;
+    },
+    setCelebration(id, type, local) {
+      const c = findController(id);
+      if (!c) return;
+      c.celeb = cleanCelebration(type);
+      if (local) c.localCeleb = true;
     },
     forceGoal(team) {
       if (game.phase === "setpiece" || game.phase === "play") {

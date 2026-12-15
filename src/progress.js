@@ -967,6 +967,7 @@
     document.getElementById("kitInitials").value = kit.badge.initials;
     document.querySelectorAll("#kitPatterns button").forEach(function (b) { b.classList.toggle("selected", b.dataset.pattern === kit.pattern); });
     document.querySelectorAll("#kitShapes button").forEach(function (b) { b.classList.toggle("selected", b.dataset.shape === kit.badge.shape); });
+    if (typeof syncCelebrationChoice === "function") syncCelebrationChoice();
     drawPreview(document.getElementById("kitPreview"), kit);
   }
   function previewLive() {
@@ -1085,6 +1086,8 @@
   screen("challengeScreen", "Challenges", "<div id='challengeBody'></div>");
   const patternBtns = PATTERNS.map(function (p) { return "<button type='button' data-pattern='" + p + "'>" + p + "</button>"; }).join("");
   const shapeBtns = SHAPES.map(function (p) { return "<button type='button' data-shape='" + p + "'>" + p + "</button>"; }).join("");
+  const celebBtns = [["slide", "Knee slide"], ["flip", "Flip"], ["spin", "Spin"], ["point", "Point"]]
+    .map(function (p) { return "<button type='button' data-celeb='" + p[0] + "'>" + p[1] + "</button>"; }).join("");
   screen("kitScreen", "Kit", "<canvas id='kitPreview' width='220' height='220'></canvas>"
     + "<div class='row'><button type='button' id='kitSave' class='big'>Use this kit</button></div>"
     + "<div class='kitGrid'><label>Shirt colour <input id='kitPrimary' type='color'></label>"
@@ -1095,7 +1098,8 @@
     + "<p class='label'>Badge</p><div id='kitShapes' class='choiceGrid'>" + shapeBtns + "</div>"
     + "<label for='kitInitials'>Initials</label><input id='kitInitials' maxlength='3' autocomplete='off'>"
     + "<label for='kitNumber'>Shirt number</label><input id='kitNumber' type='number' min='1' max='99' inputmode='numeric'>"
-    + "<p class='note'>Your team wears this in offline and career matches. The badge is a simple shape, not a real crest.</p>");
+    + "<p class='label'>Goal celebration</p><div id='kitCelebrations' class='choiceGrid'>" + celebBtns + "</div>"
+    + "<p class='note'>Your team wears this in offline and career matches. The badge is a simple shape, not a real crest. The celebration is saved on this device and plays for a couple of seconds after a goal.</p>");
 
   const start = document.getElementById("startBtn");
   if (start && start.parentNode && !document.getElementById("coinBalance")) {
@@ -1189,6 +1193,11 @@
     if (!btn) return;
     document.querySelectorAll("#kitShapes button").forEach(function (b) { b.classList.toggle("selected", b === btn); });
     previewLive();
+  });
+  document.getElementById("kitCelebrations").addEventListener("click", function (e) {
+    const btn = e.target.closest ? e.target.closest("button") : null;
+    if (!btn || !btn.dataset.celeb) return;
+    if (typeof GameSettings !== "undefined") GameSettings.set("celebration", btn.dataset.celeb);
   });
   document.getElementById("kitSave").addEventListener("click", commitKit);
   paintMenu();

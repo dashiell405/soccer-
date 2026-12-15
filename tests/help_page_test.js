@@ -22,12 +22,12 @@ fs.writeFileSync("/tmp/help-page.js", scriptMatch[1]);
 child.execFileSync(process.execPath, ["--check", "/tmp/help-page.js"]);
 
 assert.strictEqual(sw, iosSw, "iOS copy of sw.js must match the Pages worker");
-assert.strictEqual(sw.split("floodlight-kickoff-pages-v47").length - 1, 1);
-assert.ok(!sw.includes("floodlight-kickoff-pages-v46"));
+assert.strictEqual(sw.split("floodlight-kickoff-pages-v48").length - 1, 1);
+assert.ok(!sw.includes("floodlight-kickoff-pages-v47"));
 assert.ok(sw.includes('url.pathname.includes("/help/")'));
 assert.ok(sw.includes('url.pathname.endsWith("/help")'));
-assert.ok(swPy.includes("floodlight-kickoff-pages-v47"));
-assert.ok(!swPy.includes("floodlight-kickoff-pages-v46"));
+assert.ok(swPy.includes("floodlight-kickoff-pages-v48"));
+assert.ok(!swPy.includes("floodlight-kickoff-pages-v47"));
 assert.ok(swPy.includes('includes("/help/")'));
 assert.ok(!/<script\b[^>]*\bsrc\s*=/i.test(html), "help page must not load an external script");
 assert.ok(!/<link\b[^>]*\bhref\s*=\s*["']https?:/i.test(html), "help page must not load an external stylesheet");
@@ -572,7 +572,7 @@ async function main() {
       }
       return { keys: keys, names: names };
     });
-    assert.ok(cacheInfo.keys.some((key) => key.includes("floodlight-kickoff-pages-v47")), cacheInfo.keys.join(","));
+    assert.ok(cacheInfo.keys.some((key) => key.includes("floodlight-kickoff-pages-v48")), cacheInfo.keys.join(","));
     assert.ok(!cacheInfo.names.some((name) => name.includes("/help")), cacheInfo.names.filter((name) => name.includes("help")).join(","));
     assert.ok(cacheInfo.names.some((name) => name.includes("index.html")), "game shell was not cached");
     await swCtx.setOffline(true);

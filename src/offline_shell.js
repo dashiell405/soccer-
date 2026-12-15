@@ -327,6 +327,7 @@ function newMatch(opts) {
     minutes: extra ? undefined : settings.minutes,
     weather: (typeof opt === "function" && opt("weather")) || "clear",
     night: typeof opt === "function" && !!opt("night"),
+    stadium: (typeof opt === "function" && opt("stadium")) || "grass",
     adminMinutes: extra && !extra.unlimited ? extra.minutes : undefined,
     unlimited: !!(extra && extra.unlimited),
   });
@@ -361,7 +362,12 @@ function idleSim() {
   applyTeamKits(kits);
   if (typeof KickoffProgress !== "undefined" && KickoffProgress.paintKit) KickoffProgress.paintKit();
   renderBackground();
-  sim = createSim({ teams: kits });
+  sim = createSim({
+    teams: kits,
+    weather: (typeof opt === "function" && opt("weather")) || "clear",
+    night: typeof opt === "function" && !!opt("night"),
+    stadium: (typeof opt === "function" && opt("stadium")) || "grass",
+  });
   game = sim.game; ball = sim.ball; controllers = sim.controllers; players = sim.players;
   game.phase = "menu";
 }
@@ -451,9 +457,11 @@ function renderMenu() {
                 cup: "Cup \u2022 8 teams, knockout \u2022 every match is " + minsWord + " \u2022 " + len.halves + " \u2022 a draw goes to penalties",
                 shootout: "Penalty shootout \u2022 5 kicks each, then sudden death" }[settings.kind];
   const weatherNames = { clear: "Clear", rain: "Rain", snow: "Snow", wind: "Wind", random: "Random weather" };
+  const stadiumNames = { grass: "Grass", beach: "Beach", snow: "Snow pitch", night: "Night stadium" };
   const picked = (typeof opt === "function" && opt("weather")) || "clear";
-  const when = (typeof opt === "function" && opt("night")) ? "Night" : "Day";
-  $("formatLine").textContent = fmt + " \u2022 " + (weatherNames[picked] || "Clear") + " \u2022 " + when;
+  const stad = (typeof opt === "function" && opt("stadium")) || "grass";
+  const when = (stad === "night" || (typeof opt === "function" && opt("night"))) ? "Night" : "Day";
+  $("formatLine").textContent = fmt + " \u2022 " + (stadiumNames[stad] || "Grass") + " \u2022 " + (weatherNames[picked] || "Clear") + " \u2022 " + when;
   $("startBtn").textContent = settings.kind === "cup" ? "START NEW CUP" : settings.kind === "shootout" ? "TAKE PENALTIES" : "KICK OFF";
   const saved = loadCup();
   if (!cup && saved && saved.over && saved.champion === 0) {

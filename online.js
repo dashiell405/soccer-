@@ -694,10 +694,13 @@ function startMatch(room) {
     teams: buildTeamKits(findTeam(room.blueTeam), findTeam(room.redTeam)),
     weather: (typeof opt === "function" && opt("weather")) || "clear",
     night: typeof opt === "function" && !!opt("night"),
+    stadium: (typeof opt === "function" && opt("stadium")) || "grass",
   });
   for (const m of room.members.values()) {
     if (!m.team) continue;
     room.sim.addController(m.id, m.name, m.team);
+    if (m.local) room.sim.setCelebration(m.id, (typeof opt === "function" && opt("celebration")) || "slide", true);
+    else if (m.celeb) room.sim.setCelebration(m.id, m.celeb, false);
     if (!m.connected) room.sim.setConnected(m.id, false);
   }
   room.sim.start();
@@ -764,7 +767,17 @@ function handleFrom(member, msg) {
       deliver(member, { t: "pong", ts: msg.ts });
       break;
     case "input":
+      if (typeof msg.celeb === "string") {
+        member.celeb = msg.celeb;
+        if (room.sim) room.sim.setCelebration(member.id, msg.celeb, !!member.local);
+      }
       if (room.sim && member.team) room.sim.setInput(member.id, msg);
+      break;
+    case "celeb":
+      if (typeof msg.celeb === "string") {
+        member.celeb = msg.celeb;
+        if (room.sim) room.sim.setCelebration(member.id, msg.celeb, !!member.local);
+      }
       break;
     case "press":
       if (room.sim && member.team) room.sim.press(member.id, msg.a);
@@ -904,9 +917,11 @@ function onIncoming(conn) {
     }
     connMember.set(conn, m);
     hearFrom(m);
+    if (typeof msg.celeb === "string") m.celeb = msg.celeb;
     if (hosted.sim && m.team) {
       hosted.sim.addController(m.id, m.name, m.team);
       hosted.sim.setConnected(m.id, true);
+      if (m.celeb) hosted.sim.setCelebration(m.id, m.celeb, false);
     }
     sendJoined(hosted, m);
     showNotice(m.name + " joined the room.", true);
@@ -1081,7 +1096,8 @@ function openGuest(code, name, token, attempt) {
       if (gen !== generation) return;
       lastHeard = Date.now();
       const deviceId = thisDeviceId();
-      try { conn.send({ t: "join", code, name, token: token || undefined, deviceId: deviceId || undefined }); } catch (e) { giveUp(MSG.ice); }
+      const celeb = (typeof opt === "function" && opt("celebration")) || "slide";
+      try { conn.send({ t: "join", code, name, token: token || undefined, deviceId: deviceId || undefined, celeb: celeb }); } catch (e) { giveUp(MSG.ice); }
     });
     conn.on("data", (raw) => {
       if (gen !== generation) return;
@@ -1238,6 +1254,10 @@ function applyMatchInfo(info) {
     game.windY = Number(info.wind[1]) || 0;
   }
   if (info.night != null) game.night = !!info.night;
+  if (info.stadium && typeof cleanStadium === "function") {
+    game.stadium = cleanStadium(info.stadium);
+    if (game.stadium === "night") game.night = true;
+  }
   if (info.teams) { applyTeamKits(info.teams); renderBackground(); }
 }
 
@@ -1479,7 +1499,7 @@ function sendInput(force) {
   const stick = cameraStick(mx, my);
   mx = stick.mx; my = stick.my;
   const sprint = (typeof opt === "function" && opt("sprintMode") === "toggle") ? !!touch.sprintLatch : held("sprint");
-  const msg = { t: "input", mx: Math.round(mx * 100) / 100, my: Math.round(my * 100) / 100, sprint: sprint, shoot: held("shoot"), pass: held("pass") };
+  const msg = { t: "input", mx: Math.round(mx * 100) / 100, my: Math.round(my * 100) / 100, sprint: sprint, shoot: held("shoot"), pass: held("pass"), celeb: (typeof opt === "function" && opt("celebration")) || "slide" };
   const str = JSON.stringify(msg);
   const now = performance.now();
   if (str !== lastInput || now - lastInputAt > 100 || force) {
@@ -1963,7 +1983,7 @@ const SETTINGS_TABS = [
   },
   {
     id: "game", title: "Gameplay",
-    note: "These apply to matches on this device. In an online game, the host's rules are used.",
+    note: "Match rules here are for this device. In an online game, the host's stadium, weather, and rules are used. Your goal celebration stays yours.",
     fields: [
       { id: "difficulty", label: "Computer difficulty", type: "select", def: "normal", options: [
         { v: "easy", label: "Easy" }, { v: "normal", label: "Normal" }, { v: "hard", label: "Hard" }, { v: "legendary", label: "Legendary" } ] },
@@ -1975,10 +1995,16 @@ const SETTINGS_TABS = [
       { id: "stoppage", label: "Injury and stoppage time", type: "toggle", def: false },
       { id: "ballSpeed", label: "Ball speed", type: "range", min: 0.85, max: 1.25, step: 0.05, def: 1 },
       { id: "gameSpeed", label: "Game speed", type: "range", min: 0.7, max: 1.3, step: 0.05, def: 1 },
+      { id: "stadium", label: "Stadium", type: "select", def: "grass", help: "Pick this before kickoff. Beach is sand, Snow pitch is white, and the Night stadium sets off fireworks when a goal is scored. Weather still changes the ball. In an online game, the host's stadium is used.", options: [
+        { v: "grass", label: "Grass" }, { v: "beach", label: "Beach" },
+        { v: "snow", label: "Snow pitch" }, { v: "night", label: "Night stadium" } ] },
       { id: "weather", label: "Weather", type: "select", def: "clear", help: "Pick this before kickoff. Rain is slippery, snow slows the ball, and wind nudges high balls. Random chooses one for you.", options: [
         { v: "clear", label: "Clear" }, { v: "rain", label: "Rain" }, { v: "snow", label: "Snow" },
         { v: "wind", label: "Wind" }, { v: "random", label: "Random" } ] },
-      { id: "night", label: "Night game", type: "toggle", def: false, help: "A darker sky and a floodlight glow." },
+      { id: "night", label: "Night game", type: "toggle", def: false, help: "A darker sky and a floodlight glow. The night stadium is always under the lights." },
+      { id: "celebration", label: "Goal celebration", type: "select", def: "slide", help: "Your scorer does this for a couple of seconds after a goal. Saved on this device. Online, each player uses their own.", options: [
+        { v: "slide", label: "Knee slide" }, { v: "flip", label: "Flip" },
+        { v: "spin", label: "Spin" }, { v: "point", label: "Point" } ] },
     ],
   },
   {
@@ -2073,6 +2099,7 @@ const GameSettings = {
     if (!f) return;
     this.values[id] = coerceSetting(f, value);
     this.save();
+    if (id === "celebration") syncCelebrationChoice();
     if (!quiet) {
       applySettings();
       const label = document.querySelector("[data-val='" + id + "']");
@@ -2086,6 +2113,7 @@ const GameSettings = {
     if (!tab) return;
     for (const f of tab.fields) this.values[f.id] = f.def;
     this.save();
+    if (tab.fields.some((f) => f.id === "celebration")) syncCelebrationChoice();
     applySettings();
     this.paint();
   },
@@ -2207,7 +2235,14 @@ function pushMatchTune() {
     ball: Number(g.ballSpeed) || 1,
     stoppage: !!g.stoppage,
   };
-  if (typeof setMatchAtmosphere === "function") setMatchAtmosphere(sim.game, g.weather || "clear", !!g.night);
+  if (typeof setMatchAtmosphere === "function") setMatchAtmosphere(sim.game, g.weather || "clear", !!g.night, g.stadium || "grass");
+}
+function syncCelebrationChoice() {
+  const v = GameSettings.values.celebration || "slide";
+  document.querySelectorAll("[data-celeb]").forEach((b) => b.classList.toggle("selected", b.dataset.celeb === v));
+  if (typeof sendMsg === "function" && typeof netRole === "string" && netRole) {
+    try { sendMsg({ t: "celeb", celeb: v }); } catch (e) { /* not in a room yet */ }
+  }
 }
 function stopCommentaryVoice() {
   try { if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel(); } catch (e) { /* no voice */ }
@@ -3004,12 +3039,24 @@ function shownWeather() {
 function shownNight() {
   return !!(game && game.night);
 }
+function shownStadium() {
+  const s = game && game.stadium;
+  if (s === "beach" || s === "snow" || s === "night") return s;
+  return "grass";
+}
+function pitchPaint() {
+  const stad = shownStadium();
+  if (stad === "beach") return { apron: "#c4a15c", odd: "#e4c27a", even: "#f0d59a", line: "rgba(255,255,255,0.92)" };
+  if (stad === "snow") return { apron: "#c5d6e2", odd: "#dceaf3", even: "#f5f9fc", line: "rgba(32, 68, 108, 0.8)" };
+  return { apron: "#145226", odd: "#17692c", even: "#1e7c36", line: "rgba(255,255,255,0.92)" };
+}
 function effectsReduced() {
   return (typeof opt === "function" && (!!opt("reduceEffects") || !!opt("reduceMotion"))) || quality === "low";
 }
 function drawSky() {
   const night = shownNight();
   const w = shownWeather();
+  const stad = shownStadium();
   const g = ctx.createLinearGradient(0, 0, 0, VIEW_H);
   if (night) {
     g.addColorStop(0, "#02040a");
@@ -3020,10 +3067,15 @@ function drawSky() {
     g.addColorStop(0, "#2a3340");
     g.addColorStop(0.4, "#3d4a58");
     g.addColorStop(1, "#1a221c");
-  } else if (w === "snow") {
+  } else if (w === "snow" || stad === "snow") {
     g.addColorStop(0, "#8ea0b4");
     g.addColorStop(0.45, "#c5d0dc");
     g.addColorStop(1, "#d5ddd4");
+  } else if (stad === "beach") {
+    g.addColorStop(0, "#3aa0e6");
+    g.addColorStop(0.42, "#8fd0f2");
+    g.addColorStop(0.72, "#f6d7a4");
+    g.addColorStop(1, "#e7c48a");
   } else {
     g.addColorStop(0, "#070b14");
     g.addColorStop(0.28, "#14233b");
@@ -3032,6 +3084,111 @@ function drawSky() {
   }
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+}
+
+function drawSun() {
+  if (shownStadium() !== "beach" || shownNight() || fpSubject()) return;
+  const x = VIEW_W * 0.82, y = VIEW_H * 0.11, r = Math.max(11, VIEW_H * 0.038);
+  if (quality === "high" && !effectsReduced()) {
+    const glow = ctx.createRadialGradient(x, y, r * 0.2, x, y, r * 2.8);
+    glow.addColorStop(0, "rgba(255, 226, 140, 0.55)");
+    glow.addColorStop(1, "rgba(255, 226, 140, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = "#ffe28a";
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+function drawMoon() {
+  if (shownStadium() !== "night" || fpSubject()) return;
+  const x = VIEW_W * 0.8, y = VIEW_H * 0.11, r = Math.max(9, VIEW_H * 0.032);
+  ctx.fillStyle = "#f3efd4";
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#10182a";
+  ctx.beginPath();
+  ctx.arc(x + r * 0.35, y - r * 0.12, r * 0.78, 0, Math.PI * 2);
+  ctx.fill();
+}
+function drawBeachWater() {
+  if (shownStadium() !== "beach" || fpSubject()) return;
+  const y1 = 6;
+  const y2 = Math.max(18, PITCH.top - 78 * (typeof FIELD === "number" ? FIELD : 1));
+  const night = shownNight();
+  quad(
+    w2s(0, y1, 0), w2s(WORLD_W, y1, 0),
+    w2s(WORLD_W, y2, 0), w2s(0, y2, 0),
+    night ? "#0c3d58" : "#1a8fc8"
+  );
+  if (quality === "low" || effectsReduced()) return;
+  const mid = (y1 + y2) * 0.5;
+  const pts = [];
+  for (let x = 0; x <= WORLD_W; x += 90) pts.push({ x: x, y: mid + Math.sin(viewTime * 1.1 + x * 0.012) * 5 });
+  worldPolyline(pts, 1.6, "rgba(255,255,255,0.42)");
+}
+function drawPalm(x, y) {
+  const base = w2s(x, y, 0);
+  const top = w2s(x, y, 118);
+  if (!base || !top || base.behind || top.behind) return;
+  ctx.strokeStyle = "#6a3d1d";
+  ctx.lineWidth = Math.max(2, base.s * 3.2);
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(base.x, base.y);
+  ctx.quadraticCurveTo(base.x + 10 * base.s, (base.y + top.y) / 2, top.x, top.y);
+  ctx.stroke();
+  const n = quality === "low" ? 4 : 5;
+  ctx.strokeStyle = "#1f8a3a";
+  ctx.lineWidth = Math.max(1.4, top.s * 2);
+  for (let i = 0; i < n; i++) {
+    const a = -2.4 + i * (2.2 / (n - 1));
+    const len = 22 * Math.max(0.55, top.s);
+    ctx.beginPath();
+    ctx.moveTo(top.x, top.y);
+    ctx.quadraticCurveTo(top.x + Math.cos(a) * len * 0.45, top.y + Math.sin(a) * len * 0.2, top.x + Math.cos(a) * len, top.y + Math.sin(a) * len * 0.55);
+    ctx.stroke();
+  }
+}
+function drawPine(x, y) {
+  const base = w2s(x, y, 0);
+  const top = w2s(x, y, 96);
+  if (!base || !top || base.behind || top.behind) return;
+  const w = Math.max(6, 11 * base.s);
+  ctx.fillStyle = "#1c4e34";
+  ctx.beginPath();
+  ctx.moveTo(top.x, top.y);
+  ctx.lineTo(base.x - w, base.y);
+  ctx.lineTo(base.x + w, base.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.88)";
+  ctx.beginPath();
+  ctx.moveTo(top.x, top.y);
+  ctx.lineTo(top.x - w * 0.38, top.y + (base.y - top.y) * 0.28);
+  ctx.lineTo(top.x + w * 0.38, top.y + (base.y - top.y) * 0.28);
+  ctx.closePath();
+  ctx.fill();
+}
+function drawStadiumScenery() {
+  const stad = shownStadium();
+  if (stad === "grass" || fpSubject()) return;
+  const farOnly = quality === "low" || phonePlay();
+  if (stad === "beach") {
+    const spots = farOnly
+      ? [[PITCH.left + 18, PITCH.top - 14], [PITCH.right - 18, PITCH.top - 10]]
+      : [[PITCH.left + 16, PITCH.top - 12], [PITCH.right - 14, PITCH.top - 8], [PITCH.left + 70, PITCH.top - 6], [PITCH.right - 80, PITCH.top - 4]];
+    for (const s of spots) drawPalm(s[0], s[1]);
+  } else if (stad === "snow") {
+    const spots = farOnly
+      ? [[PITCH.left + 24, PITCH.top - 12], [PITCH.right - 20, PITCH.top - 8]]
+      : [[PITCH.left + 20, PITCH.top - 10], [PITCH.cx - 80, PITCH.top - 16], [PITCH.right - 16, PITCH.top - 8]];
+    for (const s of spots) drawPine(s[0], s[1]);
+  }
 }
 
 function drawTower(x, y, glow) {
@@ -3243,9 +3400,10 @@ function drawFpHorizon() {
   }
   ctx.fillStyle = "rgba(255,255,255,0.18)";
   ctx.fillRect(0, hy - 1, VIEW_W, 2);
+  const paint = pitchPaint();
   const g = ctx.createLinearGradient(0, hy, 0, VIEW_H);
-  g.addColorStop(0, "#124e22");
-  g.addColorStop(1, "#1c7634");
+  g.addColorStop(0, paint.odd);
+  g.addColorStop(1, paint.even);
   ctx.fillStyle = g;
   ctx.fillRect(0, hy, VIEW_W, VIEW_H - hy + 2);
 }
@@ -3262,7 +3420,8 @@ function drawPitchEyes() {
       if (ahead < -step * 0.4) continue;
       if (dx * dx + dy * dy > reach * reach) continue;
       const stripe = Math.floor((ix - PITCH.left) / step);
-      const col = stripe % 2 ? "#17692c" : "#1e7c36";
+      const paint = pitchPaint();
+      const col = stripe % 2 ? paint.odd : paint.even;
       fillWorldPoly([
         { x: x, y: y }, { x: x + step, y: y },
         { x: x + step, y: y + step }, { x: x, y: y + step },
@@ -3272,13 +3431,14 @@ function drawPitchEyes() {
 }
 function drawPitch() {
   if (fpSubject()) { drawPitchEyes(); return; }
-  // Apron around the grass.
+  const paint = pitchPaint();
+  // Apron around the pitch (grass, sand, or snow).
   quad(
     w2s(PITCH.left - 36, PITCH.top - 16, 0),
     w2s(PITCH.right + 36, PITCH.top - 16, 0),
     w2s(PITCH.right + 36, PITCH.bottom + 16, 0),
     w2s(PITCH.left - 36, PITCH.bottom + 16, 0),
-    "#145226"
+    paint.apron
   );
   const n = 14;
   const sw = PITCH.w / n;
@@ -3288,11 +3448,11 @@ function drawPitch() {
     quad(
       w2s(x0, PITCH.top, 0), w2s(x1, PITCH.top, 0),
       w2s(x1, PITCH.bottom, 0), w2s(x0, PITCH.bottom, 0),
-      i % 2 ? "#17692c" : "#1e7c36"
+      i % 2 ? paint.odd : paint.even
     );
   }
   const night = shownNight();
-  const snow = shownWeather() === "snow";
+  const snow = shownWeather() === "snow" && shownStadium() !== "snow";
   if (quality === "high" || night || snow) {
     ctx.save();
     pitchPath();
@@ -3375,7 +3535,7 @@ function worldPolyline(pts, width, color) {
   ctx.stroke();
 }
 function drawMarkings() {
-  const col = "rgba(255,255,255,0.92)";
+  const col = pitchPaint().line;
   const lw = Math.max(1.25, scaleAtT(depthT(PITCH.cy), (game.camera && game.camera.zoom) || 1) * 2.1);
   ctx.lineJoin = "round";
   ctx.lineCap = "butt";
@@ -3543,8 +3703,12 @@ function celebrationPose(p) {
   const ce = game.celebration;
   if (game.phase !== "goal" || !ce || !ce.scorer) return null;
   if (p === ce.scorer) {
-    const arrived = Math.hypot(p.vx, p.vy) < 60 || ce.t > 2.6;
+    if (ce.type === "flip" && ce.t > 0.35) return "flip";
+    if (ce.type === "slide" && ce.t > 0.3) return "slide";
+    if (ce.type === "point" && ce.t > 0.4) return "point";
+    if (ce.type === "spin" && ce.t > 0.4) return "spin";
     if (ce.type === "plane") return "plane";
+    const arrived = Math.hypot(p.vx, p.vy) < 60 || ce.t > 2.6;
     if (!arrived || ce.t < 0.6) return "arms";
     return ce.type === "pile" ? "arms" : ce.type;
   }
@@ -3834,6 +3998,7 @@ function drawPlayer(p) {
   const lying = p.state && p.state !== "run";
   const pose = celebrationPose(p);
   let run = speed > 22 && !lying ? Math.sin(p.anim || 0) : 0;
+  if (pose === "flip" || pose === "slide" || pose === "point" || pose === "spin") run = 0;
   if (p.skill === "stepover") run = Math.sin(viewTime * 26) * 1.15;
   const kick = kickLeft(p);
   const kickAmp = kick > 0 ? Math.sin(clamp(1 - kick / 0.28, 0, 1) * Math.PI) : 0;
@@ -3879,7 +4044,19 @@ function drawPlayer(p) {
   const sideOn = clamp(Math.abs(p.fx || 1) * 1.25, 0.7, 1);
   ctx.scale(face * sideOn, 1);
   if (lying) ctx.rotate((p.fallDir > 0 ? 1 : -1) * (p.state === "down" ? 1.4 : 1.08));
-  if (pose === "slide") ctx.translate(0, H * 0.1);
+  if (pose === "slide") {
+    ctx.rotate(1.05);
+    ctx.translate(-H * 0.02, H * 0.04);
+  }
+  if (pose === "flip" && game.celebration) {
+    const u = ((game.celebration.t - 0.35) % 1.05) / 1.05;
+    const ang = Math.max(0, u) * Math.PI * 2;
+    ctx.translate(0, -H * 0.5);
+    ctx.translate(0, -Math.sin(Math.min(1, u) * Math.PI) * H * 0.55);
+    ctx.rotate(ang);
+    ctx.translate(0, H * 0.5);
+  }
+  if (pose === "point") ctx.translate(0, -Math.abs(Math.sin(viewTime * 7)) * H * 0.07);
   if (pose === "spin" && game.celebration) {
     const a = (game.celebration.t * 5) % (Math.PI * 2);
     ctx.translate(0, -Math.abs(Math.sin(a / 2)) * H * 0.4 - H * 0.15);
@@ -3895,20 +4072,35 @@ function drawPlayer(p) {
   const kneeY = hip + H * 0.24;
   const sock = kit.socks || "#222";
   const skin = p.skin || "#e0ac69";
+  const boots = p.boots || "#121212";
   // Legs, back one first. A kick swings the front boot through.
-  limb(-H * 0.07, hip, -H * 0.05 - sw * 0.45, kneeY, -H * 0.02 - sw, -H * 0.015, sock, H * 0.07);
-  ctx.fillStyle = p.boots || "#121212";
-  ctx.beginPath();
-  ctx.ellipse(-H * 0.02 - sw, -H * 0.01, H * 0.065, H * 0.03, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // A knee slide stretches one leg and tucks the other.
+  if (pose === "slide") {
+    limb(-H * 0.04, hip, -H * 0.36, hip + H * 0.04, -H * 0.58, hip + H * 0.01, sock, H * 0.07);
+    ctx.fillStyle = boots;
+    ctx.beginPath();
+    ctx.ellipse(-H * 0.6, hip + H * 0.02, H * 0.07, H * 0.03, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    limb(H * 0.08, hip, H * 0.14, hip + H * 0.18, H * 0.02, hip + H * 0.32, sock, H * 0.078);
+    ctx.fillStyle = boots;
+    ctx.beginPath();
+    ctx.ellipse(H * 0.02, hip + H * 0.34, H * 0.065, H * 0.03, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    limb(-H * 0.07, hip, -H * 0.05 - sw * 0.45, kneeY, -H * 0.02 - sw, -H * 0.015, sock, H * 0.07);
+    ctx.fillStyle = boots;
+    ctx.beginPath();
+    ctx.ellipse(-H * 0.02 - sw, -H * 0.01, H * 0.065, H * 0.03, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-  const fs = -sw + kickAmp * H * 0.42;
-  const kneeX = H * 0.06 + fs * (kickAmp > 0.15 ? 0.15 : 0.35);
-  limb(H * 0.08, hip, kneeX, kickAmp > 0.2 ? hip + H * 0.16 : kneeY, H * 0.03 + fs, -H * 0.015, sock, H * 0.078);
-  ctx.fillStyle = p.boots || "#121212";
-  ctx.beginPath();
-  ctx.ellipse(H * 0.03 + fs, -H * 0.01, H * 0.07, H * 0.032, 0, 0, Math.PI * 2);
-  ctx.fill();
+    const fs = -sw + kickAmp * H * 0.42;
+    const kneeX = H * 0.06 + fs * (kickAmp > 0.15 ? 0.15 : 0.35);
+    limb(H * 0.08, hip, kneeX, kickAmp > 0.2 ? hip + H * 0.16 : kneeY, H * 0.03 + fs, -H * 0.015, sock, H * 0.078);
+    ctx.fillStyle = boots;
+    ctx.beginPath();
+    ctx.ellipse(H * 0.03 + fs, -H * 0.01, H * 0.07, H * 0.032, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Shorts and shirt.
   ctx.fillStyle = kit.shorts;
@@ -3930,6 +4122,15 @@ function drawPlayer(p) {
   const armW = H * 0.055;
   if (throwing) {
     // arms are drawn after the body, reaching up to the ball
+  } else if (pose === "slide") {
+    limb(-H * 0.16, -H * 0.68, -H * 0.52, -H * 0.5, undefined, undefined, skin, armW);
+    limb(H * 0.16, -H * 0.68, H * 0.46, -H * 0.88, undefined, undefined, skin, armW);
+  } else if (pose === "point") {
+    limb(-H * 0.12, -H * 0.7, -H * 0.02, -H * 1.2, undefined, undefined, skin, armW);
+    limb(H * 0.14, -H * 0.68, H * 0.32, -H * 0.46, undefined, undefined, skin, armW);
+  } else if (pose === "flip") {
+    limb(-H * 0.14, -H * 0.68, -H * 0.34, -H * 0.98, undefined, undefined, skin, armW);
+    limb(H * 0.14, -H * 0.68, H * 0.34, -H * 0.98, undefined, undefined, skin, armW);
   } else if (pose === "plane" || (p.role === "GK" && p.state === "dive")) {
     limb(-H * 0.16, -H * 0.7, -H * 0.46, -H * 0.64 + Math.sin(viewTime * 8) * H * 0.03, undefined, undefined, skin, armW);
     limb(H * 0.16, -H * 0.7, H * 0.46, -H * 0.64 - Math.sin(viewTime * 8) * H * 0.03, undefined, undefined, skin, armW);
@@ -4406,13 +4607,17 @@ function drawWeather() {
 function drawAtmosphere() {
   const w = shownWeather();
   const night = shownNight();
-  if (w === "clear" && !night) return;
+  const stad = shownStadium();
+  if (w === "clear" && !night && stad !== "beach" && stad !== "snow") return;
   const pad = screenPad();
   const bits = [];
   if (night) bits.push("NIGHT");
+  if (stad === "beach") bits.push("BEACH");
+  else if (stad === "snow" && w !== "snow") bits.push("SNOW PITCH");
   if (w === "rain") bits.push("RAIN");
   else if (w === "snow") bits.push("SNOW");
   else if (w === "wind") bits.push("WIND");
+  if (!bits.length) return;
   const label = bits.join("  ");
   ctx.save();
   ctx.font = "bold 12px Arial";
@@ -4672,6 +4877,67 @@ function drawRefPopups() {
   }
 }
 
+const fireworks = [];
+let fireworkFor = "";
+function drawFireworks() {
+  if (shownStadium() !== "night") {
+    if (fireworks.length) fireworks.length = 0;
+    fireworkFor = "";
+    return;
+  }
+  const goal = !!(game && game.phase === "goal");
+  const key = goal ? String(game.score.blue) + "-" + String(game.score.red) : "";
+  if (goal && key !== fireworkFor) {
+    fireworkFor = key;
+    const cheap = effectsReduced() || quality === "low" || phonePlay();
+    const n = cheap ? 3 : 5;
+    const sparks = cheap ? 8 : 12;
+    const colors = ["#ffd86b", "#ff5d7a", "#7ad7ff", "#e0b0ff", "#fff6c8"];
+    for (let i = 0; i < n; i++) {
+      fireworks.push({
+        x: VIEW_W * (0.14 + (i + 0.5) / n * 0.72),
+        y: VIEW_H * (0.16 + (i % 3) * 0.05),
+        delay: i * 0.16,
+        age: 0,
+        life: cheap ? 1.15 : 1.45,
+        color: colors[i % colors.length],
+        sparks: sparks,
+        seed: i * 1.3,
+      });
+    }
+  }
+  if (!goal && !fireworks.length) fireworkFor = "";
+  const dt = Math.min(0.05, lastDt || 0.016);
+  for (let i = fireworks.length - 1; i >= 0; i--) {
+    const f = fireworks[i];
+    f.age += dt;
+    const t = f.age - f.delay;
+    if (t < 0) continue;
+    if (t > f.life) { fireworks.splice(i, 1); continue; }
+    const u = t / f.life;
+    const rad = (phonePlay() ? 22 : 28) + u * (phonePlay() ? 46 : 78);
+    ctx.save();
+    ctx.globalAlpha = (1 - u) * 0.92;
+    ctx.strokeStyle = f.color;
+    ctx.fillStyle = f.color;
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = "round";
+    for (let s = 0; s < f.sparks; s++) {
+      const a = f.seed + s / f.sparks * Math.PI * 2;
+      const rr = rad * (0.62 + (s % 3) * 0.12);
+      ctx.beginPath();
+      ctx.moveTo(f.x + Math.cos(a) * rr * 0.28, f.y + Math.sin(a) * rr * 0.2);
+      ctx.lineTo(f.x + Math.cos(a) * rr, f.y + Math.sin(a) * rr * 0.7);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = (1 - u) * 0.28;
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, 5 + u * 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
 const confetti = [];
 let lastConfettiTime = 0, confettiFor = null;
 function updateConfetti() {
@@ -4818,6 +5084,9 @@ function draw() {
   shownOfficials = (sample && sample.offs && sample.offs.length) ? sample.offs : (game.officials || []);
 
   drawSky();
+  drawSun();
+  drawMoon();
+  drawBeachWater();
   if (eyes) drawFpHorizon();
   drawTower(PITCH.left + 36, PITCH.top - 4, true);
   drawTower(PITCH.right - 36, PITCH.top - 4, true);
@@ -4825,6 +5094,7 @@ function draw() {
   drawEndStands();
   drawPitch();
   drawMarkings();
+  drawStadiumScenery();
   drawBoards(false);
   drawGoals();
 
@@ -4870,6 +5140,7 @@ function draw() {
   }
 
   drawWeather();
+  drawFireworks();
   drawVignette();
   updateConfetti();
   if (showHud()) {
