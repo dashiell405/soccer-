@@ -107,6 +107,10 @@ function applyMatchInfo(info) {
     game.windY = Number(info.wind[1]) || 0;
   }
   if (info.night != null) game.night = !!info.night;
+  if (info.stadium && typeof cleanStadium === "function") {
+    game.stadium = cleanStadium(info.stadium);
+    if (game.stadium === "night") game.night = true;
+  }
   if (info.teams) { applyTeamKits(info.teams); renderBackground(); }
 }
 
@@ -348,7 +352,7 @@ function sendInput(force) {
   const stick = cameraStick(mx, my);
   mx = stick.mx; my = stick.my;
   const sprint = (typeof opt === "function" && opt("sprintMode") === "toggle") ? !!touch.sprintLatch : held("sprint");
-  const msg = { t: "input", mx: Math.round(mx * 100) / 100, my: Math.round(my * 100) / 100, sprint: sprint, shoot: held("shoot"), pass: held("pass") };
+  const msg = { t: "input", mx: Math.round(mx * 100) / 100, my: Math.round(my * 100) / 100, sprint: sprint, shoot: held("shoot"), pass: held("pass"), celeb: (typeof opt === "function" && opt("celebration")) || "slide" };
   const str = JSON.stringify(msg);
   const now = performance.now();
   if (str !== lastInput || now - lastInputAt > 100 || force) {

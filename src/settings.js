@@ -47,7 +47,7 @@ const SETTINGS_TABS = [
   },
   {
     id: "game", title: "Gameplay",
-    note: "These apply to matches on this device. In an online game, the host's rules are used.",
+    note: "Match rules here are for this device. In an online game, the host's stadium, weather, and rules are used. Your goal celebration stays yours.",
     fields: [
       { id: "difficulty", label: "Computer difficulty", type: "select", def: "normal", options: [
         { v: "easy", label: "Easy" }, { v: "normal", label: "Normal" }, { v: "hard", label: "Hard" }, { v: "legendary", label: "Legendary" } ] },
@@ -59,10 +59,16 @@ const SETTINGS_TABS = [
       { id: "stoppage", label: "Injury and stoppage time", type: "toggle", def: false },
       { id: "ballSpeed", label: "Ball speed", type: "range", min: 0.85, max: 1.25, step: 0.05, def: 1 },
       { id: "gameSpeed", label: "Game speed", type: "range", min: 0.7, max: 1.3, step: 0.05, def: 1 },
+      { id: "stadium", label: "Stadium", type: "select", def: "grass", help: "Pick this before kickoff. Beach is sand, Snow pitch is white, and the Night stadium sets off fireworks when a goal is scored. Weather still changes the ball. In an online game, the host's stadium is used.", options: [
+        { v: "grass", label: "Grass" }, { v: "beach", label: "Beach" },
+        { v: "snow", label: "Snow pitch" }, { v: "night", label: "Night stadium" } ] },
       { id: "weather", label: "Weather", type: "select", def: "clear", help: "Pick this before kickoff. Rain is slippery, snow slows the ball, and wind nudges high balls. Random chooses one for you.", options: [
         { v: "clear", label: "Clear" }, { v: "rain", label: "Rain" }, { v: "snow", label: "Snow" },
         { v: "wind", label: "Wind" }, { v: "random", label: "Random" } ] },
-      { id: "night", label: "Night game", type: "toggle", def: false, help: "A darker sky and a floodlight glow." },
+      { id: "night", label: "Night game", type: "toggle", def: false, help: "A darker sky and a floodlight glow. The night stadium is always under the lights." },
+      { id: "celebration", label: "Goal celebration", type: "select", def: "slide", help: "Your scorer does this for a couple of seconds after a goal. Saved on this device. Online, each player uses their own.", options: [
+        { v: "slide", label: "Knee slide" }, { v: "flip", label: "Flip" },
+        { v: "spin", label: "Spin" }, { v: "point", label: "Point" } ] },
     ],
   },
   {
@@ -157,6 +163,7 @@ const GameSettings = {
     if (!f) return;
     this.values[id] = coerceSetting(f, value);
     this.save();
+    if (id === "celebration") syncCelebrationChoice();
     if (!quiet) {
       applySettings();
       const label = document.querySelector("[data-val='" + id + "']");
@@ -170,6 +177,7 @@ const GameSettings = {
     if (!tab) return;
     for (const f of tab.fields) this.values[f.id] = f.def;
     this.save();
+    if (tab.fields.some((f) => f.id === "celebration")) syncCelebrationChoice();
     applySettings();
     this.paint();
   },
@@ -291,7 +299,14 @@ function pushMatchTune() {
     ball: Number(g.ballSpeed) || 1,
     stoppage: !!g.stoppage,
   };
-  if (typeof setMatchAtmosphere === "function") setMatchAtmosphere(sim.game, g.weather || "clear", !!g.night);
+  if (typeof setMatchAtmosphere === "function") setMatchAtmosphere(sim.game, g.weather || "clear", !!g.night, g.stadium || "grass");
+}
+function syncCelebrationChoice() {
+  const v = GameSettings.values.celebration || "slide";
+  document.querySelectorAll("[data-celeb]").forEach((b) => b.classList.toggle("selected", b.dataset.celeb === v));
+  if (typeof sendMsg === "function" && typeof netRole === "string" && netRole) {
+    try { sendMsg({ t: "celeb", celeb: v }); } catch (e) { /* not in a room yet */ }
+  }
 }
 function stopCommentaryVoice() {
   try { if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel(); } catch (e) { /* no voice */ }
