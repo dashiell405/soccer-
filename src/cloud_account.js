@@ -13,7 +13,13 @@
      soccerRecord
    Those objects are stored as-is inside public.profiles.
    Career, coins, upgrades, challenges and the kit ride along inside the
-   settings object on the player's own row. No new secret and no service key. */
+   settings object on the player's own row. No new secret and no service key.
+
+   Sections:
+     Saved progress  - read and write the game saved on this phone
+     Signing in      - username and password, or a parent's email
+     Account screen  - the buttons and messages the player sees
+   The publishable key lives in src/supabase_config.js. */
 (function (root) {
   const SITE = (typeof KICKOFF_SITE_URL === "string" && KICKOFF_SITE_URL) || "https://dashiell405.github.io/soccer-/";
   const SUPABASE_JS = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm";
@@ -525,6 +531,7 @@
     }
     return "";
   }
+  // ----- Mixing two saves: keep the better career, coins, and kit -----
   function careerRank(c) {
     if (!c || typeof c !== "object") return -1;
     const season = Number(c.season) || 0;
@@ -742,6 +749,7 @@
     booted: false,
   };
 
+  // ----- Account screen -----
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];

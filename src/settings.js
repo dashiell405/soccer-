@@ -5,6 +5,9 @@
    save file and Reset to defaults all come from that list.
    Gameplay rules here are for matches on this device. Online, the
    host's room choices are the ones that count.
+
+   Stadium, weather, night games, and goal celebrations are on the
+   Gameplay tab. Add a choice by adding a line to that tab's fields.
    ===================================================================== */
 const SETTINGS_KEY = "soccerOptions";
 

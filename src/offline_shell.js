@@ -11,6 +11,10 @@
      F. CUP MODE (8-team knockout, bracket, trophy)
      G. WIN / PAUSE SCREENS
      H. MAIN LOOP + DEBUG HOOK (for automated tests)
+
+   Menus, Cup, and the team picker live here. The match itself is in
+   src/sim.js. Drawing is in src/render.js. Career and coins are in
+   src/progress.js. See CODE_GUIDE.md for a short map.
    ===================================================================== */
 
 // =====================================================================

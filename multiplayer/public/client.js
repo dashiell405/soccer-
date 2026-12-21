@@ -18,6 +18,10 @@
      B. SOUND             F. CAMERA
      C. NETWORK           G. DRAWING (same look as the offline game)
      D. SNAPSHOTS         H. SCREENS (lobby, win, menu) + MAIN LOOP
+
+   This file starts the online game in the browser. The match rules are
+   in game.js. The network link is in src/p2p_net.js (GitHub Pages) or
+   src/client_ws.js (the Node server).
    ===================================================================== */
 "use strict";
 
@@ -89,6 +93,7 @@ function keysHint(kind) {
 
 // =====================================================================
 // SOUND (made in code, no sound files) - shared by offline + online
+// Kicks, the whistle, the crowd, and the goal cheer are all built here.
 // =====================================================================
 
 const Sound = {
@@ -224,6 +229,7 @@ function playEvent([name, arg]) {
 // =====================================================================
 // NETWORK TRANSPORT  -  WebSocket to multiplayer/server.js
 // The GitHub Pages game uses src/p2p_net.js instead of this file.
+// This file only opens the link and sends messages. It does not run the match.
 // =====================================================================
 let ws = null;
 let retryMs = 1500, retryTimer = null;
@@ -267,6 +273,7 @@ function sendOrQueue(m) {
 // C. MESSAGES FROM THE HOST
 // The transport (WebSocket or peer-to-peer) lives in another file.
 // It calls onMessage() and provides sendMsg / connect.
+// Each message has a short name, like "joined", "room", or "gift".
 // =====================================================================
 let wantRoom = null;   // {code, token, name} - used to rejoin after a refresh
 let pendingAction = null;
@@ -633,6 +640,7 @@ function sendInput(force) {
    colours and shapes. Blue Stars and Red Rockets are made-up teams, so
    their flags are original. Nothing here is a federation crest or a
    club / publisher logo.
+   To add a flag, draw it in this file and give it a size in FLAG_RATIO.
    ===================================================================== */
 
 // Width divided by height. These are the usual official proportions.
@@ -1059,6 +1067,9 @@ function drawFlagBadge(ctx, id, x, y, cssH, opts) {
    save file and Reset to defaults all come from that list.
    Gameplay rules here are for matches on this device. Online, the
    host's room choices are the ones that count.
+
+   Stadium, weather, night games, and goal celebrations are on the
+   Gameplay tab. Add a choice by adding a line to that tab's fields.
    ===================================================================== */
 const SETTINGS_KEY = "soccerOptions";
 
@@ -1532,10 +1543,17 @@ setTimeout(bootSettings, 0);
    each shell provides: isLocal, labelFor, hudSubtitle, showHud,
    localActives, keysHint, rosterList, inMatch, touchActive,
    controllerOf, isHumanControlled.
+
+   Stadium looks (grass, beach, snow, night) are drawn in the STADIUM
+   section. Goal celebrations change the player's pose in PLAYERS.
+   Weather, night lights, and fireworks are drawn near the end of draw().
+   CODE_GUIDE.md at the repo root says where to change these.
    ===================================================================== */
 
 // =====================================================================
 // CAMERA
+// The camera follows the ball. First person is local only: online
+// friends never see your eyes view.
 // =====================================================================
 let VIEW_W = 1000, VIEW_H = 640;
 const ZMUL = 1.35; // how tall a world-unit of height is, compared with the ground scale
@@ -1854,8 +1872,6 @@ function w2s(x, y, z) {
     depth: 0,
   };
 }
-function proj(x, y, z) { return w2s(x, y, z || 0); }
-
 function updateCamera(dt, snap = false) {
   lastDt = dt && dt > 0 ? dt : 0.016;
   viewTime += lastDt;
@@ -2084,7 +2100,8 @@ function noteKicks() {
 function kickLeft(p) { return kickAnims.get(p) || 0; }
 
 // =====================================================================
-// CROWD PICTURE  (painted once, stamped onto the stands every frame)
+// CROWD PICTURE
+// Painted once, then stamped onto the stands every frame.
 // =====================================================================
 let crowdSheet = null;
 
@@ -2122,6 +2139,8 @@ function renderBackground() {
 
 // =====================================================================
 // STADIUM
+// Grass is the usual pitch. Beach adds water and palms. Snow adds pines.
+// The night stadium uses floodlights, and fireworks go off after a goal.
 // =====================================================================
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
@@ -2815,6 +2834,8 @@ function drawGoals() { drawGoal("left"); drawGoal("right"); }
 
 // =====================================================================
 // PLAYERS AND BALL
+// Each player is drawn from the feet up: shadow, legs, kit, arms, head.
+// A goal celebration changes the pose: slide, flip, spin, or point.
 // =====================================================================
 function celebrationPose(p) {
   if (p._replay) return null;
@@ -3098,31 +3119,8 @@ function paintShirtBadge(kit, x, y, w, h) {
   ctx.restore();
 }
 
-function drawPlayer(p) {
-  if (!p || p.sentOff) return;
-  const eyes = fpSubject();
-  if (eyes && p === eyes) return;
-  const T = TEAMS[p.team];
-  if (!T) return;
-  const foot = w2s(p.x, p.y, 0);
-  if (foot.behind) return;
-  const S = foot.s;
-  const H = 34 * ZMUL * S * (p.tall || 1);
-  if (H < 7) return;
-  if (foot.x < -90 || foot.x > VIEW_W + 90 || foot.y < -110 || foot.y > VIEW_H + 70) return;
-
-  const kit = p.role === "GK" ? T.gk : T.kit;
-  const speed = Math.hypot(p.vx || 0, p.vy || 0);
-  const lying = p.state && p.state !== "run";
-  const pose = celebrationPose(p);
-  let run = speed > 22 && !lying ? Math.sin(p.anim || 0) : 0;
-  if (pose === "flip" || pose === "slide" || pose === "point" || pose === "spin") run = 0;
-  if (p.skill === "stepover") run = Math.sin(viewTime * 26) * 1.15;
-  const kick = kickLeft(p);
-  const kickAmp = kick > 0 ? Math.sin(clamp(1 - kick / 0.28, 0, 1) * Math.PI) : 0;
-  const face = (p.fx || 1) >= 0 ? 1 : -1;
-
-  // Shadow and the ring under a human player. These stay on the grass.
+// Shadow, and the ring plus arrow under a human player. These stay on the grass.
+function drawPlayerFeet(p, foot, S, lying) {
   ctx.fillStyle = "rgba(0,0,0,0.38)";
   ctx.beginPath();
   ctx.ellipse(foot.x + 2.2 * S, foot.y + S, (lying ? 13 : 8.5) * S, (lying ? 4.6 : 3.1) * S, 0, 0, Math.PI * 2);
@@ -3156,11 +3154,10 @@ function drawPlayer(p) {
     ctx.arc(foot.x, foot.y - 4, 12 * S, viewTime * 14, viewTime * 14 + 4);
     ctx.stroke();
   }
+}
 
-  ctx.save();
-  ctx.translate(foot.x, foot.y);
-  const sideOn = clamp(Math.abs(p.fx || 1) * 1.25, 0.7, 1);
-  ctx.scale(face * sideOn, 1);
+// Tip, flip, spin, or point the body for a celebration or a skill move.
+function posePlayerBody(p, pose, lying, speed, run, H) {
   if (lying) ctx.rotate((p.fallDir > 0 ? 1 : -1) * (p.state === "down" ? 1.4 : 1.08));
   if (pose === "slide") {
     ctx.rotate(1.05);
@@ -3184,15 +3181,11 @@ function drawPlayer(p) {
   if (!lying && speed > 22) ctx.rotate(run * 0.05);
   if (!lying && p.skill === "finesse") ctx.rotate(-0.42);
   if (!lying && p.skill === "flick") ctx.translate(0, -H * 0.16);
+}
 
-  const hip = -H * 0.46;
-  const sw = run * H * 0.2;
-  const kneeY = hip + H * 0.24;
-  const sock = kit.socks || "#222";
-  const skin = p.skin || "#e0ac69";
-  const boots = p.boots || "#121212";
-  // Legs, back one first. A kick swings the front boot through.
-  // A knee slide stretches one leg and tucks the other.
+// Legs, back one first. A kick swings the front boot through.
+// A knee slide stretches one leg and tucks the other.
+function drawPlayerLegs(pose, H, hip, sw, kneeY, sock, boots, kickAmp) {
   if (pose === "slide") {
     limb(-H * 0.04, hip, -H * 0.36, hip + H * 0.04, -H * 0.58, hip + H * 0.01, sock, H * 0.07);
     ctx.fillStyle = boots;
@@ -3219,8 +3212,9 @@ function drawPlayer(p) {
     ctx.ellipse(H * 0.03 + fs, -H * 0.01, H * 0.07, H * 0.032, 0, 0, Math.PI * 2);
     ctx.fill();
   }
+}
 
-  // Shorts and shirt.
+function drawPlayerKit(p, kit, H, hip) {
   ctx.fillStyle = kit.shorts;
   roundRect(ctx, -H * 0.155, hip - H * 0.01, H * 0.31, H * 0.15, H * 0.04);
   ctx.fill();
@@ -3233,8 +3227,10 @@ function drawPlayer(p) {
   ctx.stroke();
   ctx.fillStyle = "rgba(255,255,255,0.18)";
   ctx.fillRect(-H * 0.175, -H * 0.62, H * 0.35, H * 0.035);
+}
 
-  // Arms. A throw-in draws both arms in screen space so they hold the ball.
+// Arms. A throw-in draws both arms later, in screen space, so they hold the ball.
+function drawPlayerArms(p, pose, H, run, skin) {
   const throwing = isThrowing(p);
   const as = -run * H * 0.16;
   const armW = H * 0.055;
@@ -3281,9 +3277,11 @@ function drawPlayer(p) {
     ctx.arc(H * 0.26 - as, -H * 0.4, H * 0.045, 0, Math.PI * 2);
     ctx.fill();
   }
+}
 
+function drawPlayerNumber(p, kit, H, face, sideOn) {
   if (p.role !== "GK") paintShirtBadge(kit, -H * 0.175, -H * 0.8, H * 0.35, H * 0.36);
-  // Number. The body is mirrored for players facing left, so flip it back.
+  // The body is mirrored for players facing left, so flip the number back.
   ctx.save();
   ctx.scale(face / sideOn, 1);
   ctx.fillStyle = kit.number || "#fff";
@@ -3292,8 +3290,9 @@ function drawPlayer(p) {
   ctx.textBaseline = "middle";
   ctx.fillText(String(p.num), 0, -H * 0.62);
   ctx.restore();
+}
 
-  // Head, hair, and a face when he is turned toward the camera.
+function drawPlayerHead(p, H, skin) {
   ctx.fillStyle = skin;
   ctx.beginPath();
   ctx.arc(0, -H * 0.9, H * 0.115, 0, Math.PI * 2);
@@ -3306,8 +3305,10 @@ function drawPlayer(p) {
     ctx.arc(H * 0.04, -H * 0.9, H * 0.016, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.restore();
+}
 
+// Colorblind marks, a contrast ring, and a yellow card badge.
+function drawPlayerMarks(p, foot, H, lying) {
   if (typeof opt === "function" && opt("colorblind")) {
     ctx.fillStyle = p.team === "red" ? "#ff9f1c" : "#7eb6ff";
     if (p.team === "red") ctx.fillRect(foot.x - H * 0.12, foot.y - H * 0.62, H * 0.24, Math.max(3, H * 0.06));
@@ -3327,6 +3328,54 @@ function drawPlayer(p) {
     ctx.fillRect(foot.x + H * 0.22, foot.y - H - 2, 5, 7);
     ctx.strokeRect(foot.x + H * 0.22, foot.y - H - 2, 5, 7);
   }
+}
+
+function drawPlayer(p) {
+  if (!p || p.sentOff) return;
+  const eyes = fpSubject();
+  if (eyes && p === eyes) return;
+  const T = TEAMS[p.team];
+  if (!T) return;
+  const foot = w2s(p.x, p.y, 0);
+  if (foot.behind) return;
+  const S = foot.s;
+  const H = 34 * ZMUL * S * (p.tall || 1);
+  if (H < 7) return;
+  if (foot.x < -90 || foot.x > VIEW_W + 90 || foot.y < -110 || foot.y > VIEW_H + 70) return;
+
+  const kit = p.role === "GK" ? T.gk : T.kit;
+  const speed = Math.hypot(p.vx || 0, p.vy || 0);
+  const lying = p.state && p.state !== "run";
+  const pose = celebrationPose(p);
+  let run = speed > 22 && !lying ? Math.sin(p.anim || 0) : 0;
+  if (pose === "flip" || pose === "slide" || pose === "point" || pose === "spin") run = 0;
+  if (p.skill === "stepover") run = Math.sin(viewTime * 26) * 1.15;
+  const kick = kickLeft(p);
+  const kickAmp = kick > 0 ? Math.sin(clamp(1 - kick / 0.28, 0, 1) * Math.PI) : 0;
+  const face = (p.fx || 1) >= 0 ? 1 : -1;
+
+  drawPlayerFeet(p, foot, S, lying);
+
+  ctx.save();
+  ctx.translate(foot.x, foot.y);
+  const sideOn = clamp(Math.abs(p.fx || 1) * 1.25, 0.7, 1);
+  ctx.scale(face * sideOn, 1);
+  posePlayerBody(p, pose, lying, speed, run, H);
+
+  const hip = -H * 0.46;
+  const sw = run * H * 0.2;
+  const kneeY = hip + H * 0.24;
+  const sock = kit.socks || "#222";
+  const skin = p.skin || "#e0ac69";
+  const boots = p.boots || "#121212";
+  drawPlayerLegs(pose, H, hip, sw, kneeY, sock, boots, kickAmp);
+  drawPlayerKit(p, kit, H, hip);
+  drawPlayerArms(p, pose, H, run, skin);
+  drawPlayerNumber(p, kit, H, face, sideOn);
+  drawPlayerHead(p, H, skin);
+  ctx.restore();
+
+  drawPlayerMarks(p, foot, H, lying);
 }
 
 function drawHair(p, H) {
@@ -3522,6 +3571,7 @@ function drawPenaltyAids() {
 
 // =====================================================================
 // HUD
+// Score, clock, radar, weather, fireworks, and the commentator line.
 // =====================================================================
 function teamFlagId(side) { return (TEAMS[side] && TEAMS[side].id) || side; }
 function teamFlagColors(side) {
@@ -4185,22 +4235,8 @@ function considerQuality() {
   else if (quality === "low" && avg < 13) { quality = "high"; qCool = 150; qSamples.length = 0; resize(); }
 }
 
-function draw() {
-  if (!ctx) return;
-  if (!crowdSheet) renderBackground();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = "#07090d";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.setTransform(viewScale * dpr, 0, 0, viewScale * dpr, 0, 0);
-
-  const replayOn = isReplaying();
-  const sample = replayOn ? replaySample() : null;
-  ballSrc = sample ? sample.ball : ball;
-  const eyes = fpSubject();
-  let cast = sample ? sample.ps.filter((p) => p && !p.sentOff) : onPitch();
-  if (eyes) cast = cast.filter((p) => p !== eyes);
-  shownOfficials = (sample && sample.offs && sample.offs.length) ? sample.offs : (game.officials || []);
-
+// Sky, stands, pitch, and goals. Drawn before the players.
+function drawStadiumBack(eyes) {
   drawSky();
   drawSun();
   drawMoon();
@@ -4215,7 +4251,10 @@ function draw() {
   drawStadiumScenery();
   drawBoards(false);
   drawGoals();
+}
 
+// Players, the ball, and the far officials, sorted so nearer ones cover farther ones.
+function drawActors(cast, eyes) {
   const crew = shownOfficials || [];
   const things = cast.map((p) => ({ y: p.y, p: p }));
   for (const o of crew) if (o.side !== "near") things.push({ y: o.y, o: o });
@@ -4231,7 +4270,11 @@ function draw() {
   for (const t of things) { if (t.ball) drawBall(); else if (t.o) drawOfficial(t.o); else drawPlayer(t.p); }
   if (eyes) drawCrosshair();
   if (bz > 14) drawBall();
+  return crew;
+}
 
+// Near stands, throw-in arms, and the first-person body.
+function drawStadiumFront(cast, crew, eyes, replayOn) {
   if (!eyes) {
     drawBoards(true);
     drawNearStands();
@@ -4250,13 +4293,15 @@ function draw() {
     if (close && !close.behind && close.depth < 9 * fpMetre()) drawBall();
     drawFpRush();
   }
-
   if (!replayOn && controllers) {
     for (const c of controllers) {
       if (!c.cpu && c.active && !c.active.sentOff && (inMatch() || game.phase === "win")) drawPlayerHud(c.active, c);
     }
   }
+}
 
+// Weather, fireworks, score, commentary, and the radar.
+function drawMatchOverlay(eyes, replayOn) {
   drawWeather();
   drawFireworks();
   drawVignette();
@@ -4271,6 +4316,28 @@ function draw() {
     if (!eyes && !game.shootout && game.phase !== "goal") drawMinimap();
   }
   drawConfetti();
+}
+
+function draw() {
+  if (!ctx) return;
+  if (!crowdSheet) renderBackground();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#07090d";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(viewScale * dpr, 0, 0, viewScale * dpr, 0, 0);
+
+  const replayOn = isReplaying();
+  const sample = replayOn ? replaySample() : null;
+  ballSrc = sample ? sample.ball : ball;
+  const eyes = fpSubject();
+  let cast = sample ? sample.ps.filter((p) => p && !p.sentOff) : onPitch();
+  if (eyes) cast = cast.filter((p) => p !== eyes);
+  shownOfficials = (sample && sample.offs && sample.offs.length) ? sample.offs : (game.officials || []);
+
+  drawStadiumBack(eyes);
+  const crew = drawActors(cast, eyes);
+  drawStadiumFront(cast, crew, eyes, replayOn);
+  drawMatchOverlay(eyes, replayOn);
   ballSrc = ball;
   considerQuality();
 }
@@ -4538,6 +4605,7 @@ if (window.visualViewport) {
 
 // =====================================================================
 // H. SCREENS (home, lobby, win, menu) + MAIN LOOP
+// The online menu: host a game, join with a room code, and the win screen.
 // =====================================================================
 let menuOpen = false;
 const show = (id, on) => $(id).classList.toggle("hidden", !on);
@@ -4942,10 +5010,6 @@ window.mpDebug = {
   function write(account) {
     try { localStorage.setItem(KEY, JSON.stringify(account)); } catch (e) { /* private mode */ }
   }
-  function hasOldSave() {
-    const keys = ["soccerSettings", "soccerName", "soccerCup", "soccerTrophies", "soccerMatchMinutes", "soccerAdminUnlock2", "soccerPlayAsMe"];
-    try { return keys.some((k) => localStorage.getItem(k)); } catch (e) { return false; }
-  }
   function prefill() {
     let name = "";
     let team = "blue";
@@ -5186,6 +5250,7 @@ window.mpDebug = {
 /* Public Supabase values for the optional Kickoff account.
    Safe to ship in the browser: this is the publishable key, not a secret.
    Do not add a secret key here.
+   Sign-in talks to this project. The game still works with no account.
    The project ref written in the task (vjlibzagprrypsfsvxib) does not
    resolve. This URL is the Kickoff project that owns the key below. */
 const SUPABASE_URL = "https://vjlibzagprrygmlsvxib.supabase.co";
@@ -5213,7 +5278,13 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
      soccerRecord
    Those objects are stored as-is inside public.profiles.
    Career, coins, upgrades, challenges and the kit ride along inside the
-   settings object on the player's own row. No new secret and no service key. */
+   settings object on the player's own row. No new secret and no service key.
+
+   Sections:
+     Saved progress  - read and write the game saved on this phone
+     Signing in      - username and password, or a parent's email
+     Account screen  - the buttons and messages the player sees
+   The publishable key lives in src/supabase_config.js. */
 (function (root) {
   const SITE = (typeof KICKOFF_SITE_URL === "string" && KICKOFF_SITE_URL) || "https://dashiell405.github.io/soccer-/";
   const SUPABASE_JS = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm";
@@ -5725,6 +5796,7 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
     }
     return "";
   }
+  // ----- Mixing two saves: keep the better career, coins, and kit -----
   function careerRank(c) {
     if (!c || typeof c !== "object") return -1;
     const season = Number(c.season) || 0;
@@ -5942,6 +6014,7 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
     booted: false,
   };
 
+  // ----- Account screen -----
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -7001,7 +7074,8 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
    The public list shows a nickname and a favourite colour. It does not
    show an email. "Show me on the leaderboard" stays off until the player
    turns it on in Settings, then Account.
-   If the database functions are not there yet, the screen says coming soon. */
+   If the database functions are not there yet, the screen says coming soon.
+   Friend codes let two signed-in players find each other on the list. */
 (function (root) {
   const OPT_KEY = "soccerBoardOptIn";
   const RECORD_KEY = "soccerRecord";
@@ -9395,7 +9469,8 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
    The message is only "menu or match" and "online or solo".
    No name, email, or account id is sent.
    The helpers panel is the only place that shows the numbers.
-   If the internet is down, the panel says Offline and the match still runs. */
+   If the internet is down, the panel says Offline and the match still runs.
+   This is the "who is playing" counter. It does not change the match. */
 (function (root) {
   function peoplePhrase(n) {
     n = Math.max(0, Math.round(Number(n) || 0));

@@ -2,6 +2,7 @@
 // C. MESSAGES FROM THE HOST
 // The transport (WebSocket or peer-to-peer) lives in another file.
 // It calls onMessage() and provides sendMsg / connect.
+// Each message has a short name, like "joined", "room", or "gift".
 // =====================================================================
 let wantRoom = null;   // {code, token, name} - used to rejoin after a refresh
 let pendingAction = null;

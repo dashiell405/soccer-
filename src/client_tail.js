@@ -1,5 +1,6 @@
 // =====================================================================
 // H. SCREENS (home, lobby, win, menu) + MAIN LOOP
+// The online menu: host a game, join with a room code, and the win screen.
 // =====================================================================
 let menuOpen = false;
 const show = (id, on) => $(id).classList.toggle("hidden", !on);

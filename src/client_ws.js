@@ -1,6 +1,7 @@
 // =====================================================================
 // NETWORK TRANSPORT  -  WebSocket to multiplayer/server.js
 // The GitHub Pages game uses src/p2p_net.js instead of this file.
+// This file only opens the link and sends messages. It does not run the match.
 // =====================================================================
 let ws = null;
 let retryMs = 1500, retryTimer = null;

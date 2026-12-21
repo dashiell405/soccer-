@@ -14,6 +14,9 @@
 //   * PeerJS's free public broker (0.peerjs.com) introduces the browsers
 //   * Public STUN and PeerJS's free TURN servers help them talk through Wi-Fi
 // The match itself is sent directly between the devices (WebRTC).
+//
+// Hosting, joining, the room code, and sending the match picture all
+// live in this file. The lobby buttons are in src/client_tail.js.
 // =====================================================================
 
 const PAGE_QUERY = new URLSearchParams(location.search);
