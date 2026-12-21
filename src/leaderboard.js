@@ -2,7 +2,8 @@
    The public list shows a nickname and a favourite colour. It does not
    show an email. "Show me on the leaderboard" stays off until the player
    turns it on in Settings, then Account.
-   If the database functions are not there yet, the screen says coming soon. */
+   If the database functions are not there yet, the screen says coming soon.
+   Friend codes let two signed-in players find each other on the list. */
 (function (root) {
   const OPT_KEY = "soccerBoardOptIn";
   const RECORD_KEY = "soccerRecord";

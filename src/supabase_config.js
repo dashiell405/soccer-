@@ -1,6 +1,7 @@
 /* Public Supabase values for the optional Kickoff account.
    Safe to ship in the browser: this is the publishable key, not a secret.
    Do not add a secret key here.
+   Sign-in talks to this project. The game still works with no account.
    The project ref written in the task (vjlibzagprrypsfsvxib) does not
    resolve. This URL is the Kickoff project that owns the key below. */
 const SUPABASE_URL = "https://vjlibzagprrygmlsvxib.supabase.co";

@@ -1,6 +1,14 @@
 /* Career, coins, daily challenges, and the kit creator.
    Saved on this phone. The account sync copies the same keys onto the
-   player's own profile row. Online matches do not read upgrades. */
+   player's own profile row. Online matches do not read upgrades.
+
+   Sections in this file:
+     Career league     - clubs, the table, seasons, promotion
+     Coins and upgrades - spend coins to get a little faster or stronger
+     Daily challenges  - a few jobs each day, with a coin reward
+     Kit creator       - your shirt colours, pattern, number, and badge
+     Screens           - the Career, Shop, Challenges, and Kit menus
+   CODE_GUIDE.md says where to change the coin rewards and upgrade prices. */
 (function (root) {
   const KEY_CAREER = "soccerCareer";
   const KEY_COINS = "soccerCoins";
@@ -28,6 +36,7 @@
     { id: "brace", title: "Score 2 goals", detail: "Score 2 goals in one match.", reward: 25, kind: "goals", target: 2 },
     { id: "win", title: "Win the match", detail: "Win an offline or career match.", reward: 20, kind: "win" },
   ];
+  // ----- Career league -----
   // Made-up clubs only. No real club names and no real crests.
   const CLUBS = [
     club("crownvale", "Crownvale", "CRV", 4, 0, 0),
@@ -392,6 +401,7 @@
       home: club.home.slice(), away: (club.away || club.home).slice(),
     };
   }
+  // ----- Coins and upgrades -----
   function clampCoins(n) {
     const v = Math.round(Number(n) || 0);
     if (v < 0) return 0;
@@ -483,6 +493,7 @@
     if (report && (report.oppGoals | 0) === 0 && (report.won || report.draw)) parts.push({ label: "Clean sheet", coins: COIN_CLEAN });
     return { coins: parts.reduce(function (a, p) { return a + p.coins; }, 0), parts: parts };
   }
+  // ----- Daily challenges -----
   function todayKey(date) {
     if (typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
     const d = date ? new Date(date) : new Date();
@@ -588,6 +599,7 @@
     return next;
   }
   function saveChallenges(state, storage) { writeRaw(storage, KEY_CHALLENGES, state); }
+  // ----- Kit creator -----
   function defaultKit() {
     return {
       primary: "#1f5fd6", secondary: "#ffffff", pattern: "plain", shorts: "#ffffff",
@@ -745,6 +757,7 @@
     paintReward(parts, loadCoins(), careerNote);
     paintMenu();
   }
+  // ----- Screens: menu coins, career, shop, challenges, kit -----
   function paintMenu() {
     const el = document.getElementById("coinBalance");
     if (el) el.textContent = "Coins: " + loadCoins();

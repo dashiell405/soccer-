@@ -1,5 +1,6 @@
 // =====================================================================
 // SOUND (made in code, no sound files) - shared by offline + online
+// Kicks, the whistle, the crowd, and the goal cheer are all built here.
 // =====================================================================
 
 const Sound = {

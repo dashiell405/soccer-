@@ -2,6 +2,9 @@
 // Every name is made up. Real players, clubs, and FIFA/EA names stay out
 // of the game so it can be published later. A player can rename someone
 // on their own device; that rename is never the default.
+//
+// Each team has 11 players. The numbers after the name are pace, shooting,
+// passing, dribbling, defending, stamina, and goalkeeping.
 
 const SKIN = ["#ffdbac", "#f1c27d", "#e0ac69", "#c68642", "#8d5524", "#5c3317", "#3d2314"];
 const HAIR = ["#111111", "#2b1b0e", "#6b3e1e", "#d9b25f", "#b7410e", "#eeeeee", "#4a3728"];
@@ -660,6 +663,7 @@ bindSquadScreen();
      * the online BROWSER, which only uses the settings, team list + helpers
    The source lives in src/sim.js; run "python3 build.py" in the soccer
    folder to rebuild soccer.html, game.js, client.js and offline.html.
+   CODE_GUIDE.md at the repo root is a short map of where things live.
 
    What's inside createSim():
      3. game state        8. skill moves         13. player movement
@@ -668,11 +672,16 @@ bindSquadScreen();
         (the humans)      11. ball contact       16. offside
      6. setup             12. computer AI        17. penalty shootout
      7. human kicks                              18. officials, celebrations + update
+
+   Player speed is RUN_SPEED near the top. Stadiums are STADIUM_KINDS.
+   Goal celebrations are CELEB_KINDS.
    ===================================================================== */
 "use strict";
 
 // =====================================================================
 // 1. SETTINGS
+// Change these numbers to tweak how the match feels. Speeds are in
+// pixels per second. FIELD makes the pitch a bit bigger than the old size.
 // =====================================================================
 
 // The whole stadium ("world") is bigger than the screen. A camera shows
@@ -985,7 +994,10 @@ const DIFFICULTY = {
 const TEAMMATE_AI = { speed: 0.95, think: 0.22, aimErr: 0.35, shootRange: 360 * FIELD, steal: 1.8, slide: 0.0, gkDive: 400 * FIELD, gkReact: 0.42, gkCatch: 0.62, passErr: 0.1 };
 
 // =====================================================================
-// 2. TEAMS & KITS
+// 2. TEAMS AND KITS
+// TEAM_LIST is the teams you can pick on the menu. Kits are shirt,
+// shorts, and socks colours. Home and away kits swap when two teams
+// would look too alike.
 // =====================================================================
 
 const TEAMS = {
@@ -1093,7 +1105,9 @@ const POSTS = [
 
 
 // =====================================================================
-// SHARED HELPERS (used by the server AND the browser)
+// SHARED HELPERS
+// Small maths tools used by the match and by the drawing code:
+// keep a number in a range, pick a random number, measure distance.
 // =====================================================================
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const rand = (lo, hi) => lo + Math.random() * (hi - lo);
@@ -1177,6 +1191,8 @@ function createSim(opts = {}) {
 
   // ===================================================================
   // 3. GAME STATE
+  // One match keeps its score, clock, ball, and players here.
+  // phase is the part of the match: kickoff, open play, a goal, and so on.
   // ===================================================================
   const game = {
     // "setpiece" | "play" | "dead" | "goal" | "win"
@@ -1645,6 +1661,7 @@ function humanThrow(p, action, charge) {
 //    R / STEP  = step-over     F / FLICK = rainbow flick
 //    G / CURL  = finesse curl shot
 //    The computer still mixes in a spin now and then.
+//    A skill move lasts a short time, then the player runs normally again.
 // ---------------------------------------------------------------------
 function humanSkill(p, c, action) {
   if (action === "flick") { doSkill(p, "flick"); return; }
@@ -1865,6 +1882,8 @@ function parkForKickoff(taker) {
 
 // ---------------------------------------------------------------------
 // 9. KICKING
+// A kick lets go of the ball and sends it with a speed, a lift, and
+// sometimes a curl. Passes, shots, and throw-ins all end up here.
 // ---------------------------------------------------------------------
 
 function kickBall(p, dir, speed, lift, kind, intended = null) {
@@ -2044,28 +2063,29 @@ function advanceThrow(dt) {
 
 // ---------------------------------------------------------------------
 // 10. BALL PHYSICS
+// Each step, the ball either stays at a player's feet or flies, rolls,
+// and bounces. The helpers below do one job each, in this order.
 // ---------------------------------------------------------------------
 
-function updateBall(dt) {
-  // --- Being dribbled: the ball stays just ahead of the player's feet ---
-  if (ball.owner) {
-    const o = ball.owner;
-    if (game.phase === "setpiece") return; // the ball waits on the spot
-    const holding = o.role === "GK" && inOwnBox(o.team, o);
-    const ahead = holding ? 4 : PLAYER_R + BALL_R + 2 + (o.sprinting ? 5 : 0) + Math.sin(o.anim * 2) * 1.5;
-    const tx = o.x + o.fx * ahead, ty = o.y + o.fy * ahead;
-    // Rain: the ball sits a little looser at the feet.
-    const stick = weatherName() === "rain" ? 8.5 : 14;
-    const k = Math.min(1, dt * stick);
-    ball.x += (tx - ball.x) * k;
-    ball.y += (ty - ball.y) * k;
-    ball.z = holding ? 14 : 0; ball.vz = 0;   // a goalie holds it in his hands
-    ball.vx = o.vx; ball.vy = o.vy;
-    ball.spin += Math.hypot(o.vx, o.vy) * dt / BALL_R;
-    return;
-  }
+// The ball stays just ahead of the player who has it.
+function dribbleBall(dt) {
+  const o = ball.owner;
+  if (game.phase === "setpiece") return; // the ball waits on the spot
+  const holding = o.role === "GK" && inOwnBox(o.team, o);
+  const ahead = holding ? 4 : PLAYER_R + BALL_R + 2 + (o.sprinting ? 5 : 0) + Math.sin(o.anim * 2) * 1.5;
+  const tx = o.x + o.fx * ahead, ty = o.y + o.fy * ahead;
+  // Rain: the ball sits a little looser at the feet.
+  const stick = weatherName() === "rain" ? 8.5 : 14;
+  const k = Math.min(1, dt * stick);
+  ball.x += (tx - ball.x) * k;
+  ball.y += (ty - ball.y) * k;
+  ball.z = holding ? 14 : 0; ball.vz = 0;   // a goalie holds it in his hands
+  ball.vx = o.vx; ball.vy = o.vy;
+  ball.spin += Math.hypot(o.vx, o.vy) * dt / BALL_R;
+}
 
-  // --- Height: gravity pulls the ball down, it bounces on the grass ---
+// Gravity pulls the ball down. A fast landing bounces.
+function bounceBall(dt) {
   if (ball.z > 0 || ball.vz > 0) {
     ball.vz -= GRAVITY * dt;
     ball.z += ball.vz * dt;
@@ -2077,8 +2097,10 @@ function updateBall(dt) {
       } else ball.vz = 0;
     }
   }
+}
 
-  // Sidespin bends the ball, mostly while it is in the air.
+// Sidespin bends the ball, mostly while it is in the air.
+function curlBall(dt) {
   const cspd = Math.hypot(ball.vx, ball.vy);
   if (ball.curl && cspd > 8) {
     const air = ball.z > 1 ? 1 : 0.18;
@@ -2087,63 +2109,85 @@ function updateBall(dt) {
     ball.vy = oy + (ox / cspd) * ball.curl * air * dt;
   }
   if (ball.curl) ball.curl *= Math.pow(ball.z > 1 ? 0.5 : 0.12, dt);
+}
 
-  // Wind only nudges the ball while it is up. Ground passes stay honest.
-  const blown = applyWindTo(ball.vx, ball.vy, ball.z, dt);
-  ball.vx = blown.vx; ball.vy = blown.vy;
-
-  // --- Friction: rolling on grass slows it much more than flying ---
-  // Rain skids (less friction). Snow is heavier and dies sooner.
+// Rolling on grass slows the ball more than flying.
+// Rain skids. Snow is heavier and dies sooner.
+function slowBall(dt) {
   const f = Math.pow(ball.z > 0.5 ? airKeep() : groundKeep(), dt);
   ball.vx *= f; ball.vy *= f;
   if (game.phase === "dead") { ball.vx *= 0.97; ball.vy *= 0.97; } // out of play: stops quickly
   if (ball.z === 0 && ballSpeed() < 8) { ball.vx = 0; ball.vy = 0; }
+}
 
+// Move the ball by its speed. Snow makes it travel a bit slower.
+function rollBall(dt) {
   const ballMul = (game.tune && game.tune.ball) || 1;
   const snow = weatherName() === "snow" ? 0.86 : 1;
   ball.x += ball.vx * dt * ballMul * snow;
   ball.y += ball.vy * dt * ballMul * snow;
   ball.spin += ballSpeed() * dt / BALL_R;
+}
 
-  // --- Goal posts (only if the ball is lower than the crossbar) ---
-  if (ball.z < CROSSBAR) {
-    for (const post of POSTS) {
-      const dx = ball.x - post.x, dy = ball.y - post.y, d = Math.hypot(dx, dy);
-      const minD = BALL_R + POST_R;
-      if (d < minD && d > 0) {
-        const nx = dx / d, ny = dy / d;
-        ball.x = post.x + nx * minD; ball.y = post.y + ny * minD;
-        const along = ball.vx * nx + ball.vy * ny;
-        if (along < 0) {
-          ball.vx -= 1.6 * along * nx; ball.vy -= 1.6 * along * ny;
-          if (game.phase === "play" && -along > 250) {
-            const atk = ball.lastTeam || "blue";
-            say(pickCall("post", { team: teamName(atk), other: teamName(other(atk)) }), "#ffd33d", 1.8);
-            emit("post"); emit("ooh");
-          }
+// Hit a post and bounce off. Only counts if the ball is under the bar.
+function bounceOffPosts() {
+  if (ball.z >= CROSSBAR) return;
+  for (const post of POSTS) {
+    const dx = ball.x - post.x, dy = ball.y - post.y, d = Math.hypot(dx, dy);
+    const minD = BALL_R + POST_R;
+    if (d < minD && d > 0) {
+      const nx = dx / d, ny = dy / d;
+      ball.x = post.x + nx * minD; ball.y = post.y + ny * minD;
+      const along = ball.vx * nx + ball.vy * ny;
+      if (along < 0) {
+        ball.vx -= 1.6 * along * nx; ball.vy -= 1.6 * along * ny;
+        if (game.phase === "play" && -along > 250) {
+          const atk = ball.lastTeam || "blue";
+          say(pickCall("post", { team: teamName(atk), other: teamName(other(atk)) }), "#ffd33d", 1.8);
+          emit("post"); emit("ooh");
         }
       }
     }
   }
+}
 
-  // --- Inside the net: the net catches the ball ---
-  if (ball.inNet) {
-    const left = ball.inNet === "left";
-    const back = left ? PITCH.left - GOAL_DEPTH + BALL_R : PITCH.right + GOAL_DEPTH - BALL_R;
-    const front = left ? PITCH.left - BALL_R : PITCH.right + BALL_R;
-    if (left ? ball.x < back : ball.x > back) { ball.x = back; ball.vx *= -0.2; }
-    if (left ? ball.x > front : ball.x < front) { ball.x = front; ball.vx *= -0.2; }
-    if (ball.y < GOAL_TOP + BALL_R) { ball.y = GOAL_TOP + BALL_R; ball.vy *= -0.2; }
-    if (ball.y > GOAL_BOTTOM - BALL_R) { ball.y = GOAL_BOTTOM - BALL_R; ball.vy *= -0.2; }
-    if (ball.z > CROSSBAR - BALL_R) { ball.z = CROSSBAR - BALL_R; ball.vz = -Math.abs(ball.vz) * 0.2; }
-  }
+// Once a goal is scored, the net catches the ball.
+function holdBallInNet() {
+  if (!ball.inNet) return;
+  const left = ball.inNet === "left";
+  const back = left ? PITCH.left - GOAL_DEPTH + BALL_R : PITCH.right + GOAL_DEPTH - BALL_R;
+  const front = left ? PITCH.left - BALL_R : PITCH.right + BALL_R;
+  if (left ? ball.x < back : ball.x > back) { ball.x = back; ball.vx *= -0.2; }
+  if (left ? ball.x > front : ball.x < front) { ball.x = front; ball.vx *= -0.2; }
+  if (ball.y < GOAL_TOP + BALL_R) { ball.y = GOAL_TOP + BALL_R; ball.vy *= -0.2; }
+  if (ball.y > GOAL_BOTTOM - BALL_R) { ball.y = GOAL_BOTTOM - BALL_R; ball.vy *= -0.2; }
+  if (ball.z > CROSSBAR - BALL_R) { ball.z = CROSSBAR - BALL_R; ball.vz = -Math.abs(ball.vz) * 0.2; }
+}
 
-  // --- Stadium wall (the ball can never leave the world) ---
+// The ball can never leave the stadium.
+function bounceOffWalls() {
   const m = STANDS + BALL_R;
   if (ball.x < m) { ball.x = m; ball.vx = Math.abs(ball.vx) * 0.3; }
   if (ball.x > WORLD_W - m) { ball.x = WORLD_W - m; ball.vx = -Math.abs(ball.vx) * 0.3; }
   if (ball.y < m) { ball.y = m; ball.vy = Math.abs(ball.vy) * 0.3; }
   if (ball.y > WORLD_H - m) { ball.y = WORLD_H - m; ball.vy = -Math.abs(ball.vy) * 0.3; }
+}
+
+function updateBall(dt) {
+  if (ball.owner) {
+    dribbleBall(dt);
+    return;
+  }
+  bounceBall(dt);
+  curlBall(dt);
+  // Wind only nudges the ball while it is up. Ground passes stay honest.
+  const blown = applyWindTo(ball.vx, ball.vy, ball.z, dt);
+  ball.vx = blown.vx; ball.vy = blown.vy;
+  slowBall(dt);
+  rollBall(dt);
+  bounceOffPosts();
+  holdBallInNet();
+  bounceOffWalls();
 }
 
 // Predict where a loose ball will be over the next 2.5 seconds.
@@ -2192,7 +2236,8 @@ function interceptFor(p, speed, maxZ = CONTROL_HEIGHT) {
 }
 
 // ---------------------------------------------------------------------
-// 11. BALL CONTACT (dribbling, tackles, saves, headers)
+// 11. BALL CONTACT
+// Who gets the ball: a dribble, a tackle, a header, or a goalie save.
 // ---------------------------------------------------------------------
 
 function takePossession(p) {
@@ -2370,6 +2415,9 @@ function contestOwnedBall(dt) {
 
 // ---------------------------------------------------------------------
 // 12. COMPUTER AI
+// The computer first makes a team plan (who chases, who marks).
+// Then each player picks a spot to run to. Goalies and the player
+// with the ball have their own rules.
 // ---------------------------------------------------------------------
 
 // Team-level plan: who chases a loose ball, who presses, who marks whom
@@ -2460,6 +2508,73 @@ function formationSpot(p, hasBall) {
   return { x: T.ownGoalX + T.dir * d * PITCH.w, y: PITCH.cy + l * PITCH.h / 2 };
 }
 
+// Where this player should stand for a set piece.
+function aiSetpieceSpot(p, hold) {
+  const sp = game.setpiece;
+  if (sp.type === "kickoff" || p === sp.taker) return hold;
+  // Corner kick: attackers crowd the box (near post, penalty spot, far post)
+  if (sp.type === "corner" && p.team === sp.team && p.role !== "GK") {
+    const G = TEAMS[other(p.team)];
+    const nearTop = ball.y < PITCH.cy ? -1 : 1;
+    const same = teamPlayers(p.team).filter((q) => q.role === p.role);
+    const slot = Math.max(0, same.indexOf(p));
+    const spots = { DEF: [PEN_SPOT + 70, 0], MID: [PEN_SPOT - 10, -nearTop * 36], FWD: [64, nearTop * 18] };
+    const [d0, off0] = spots[p.role] || spots.MID;
+    const spread = (slot - (same.length - 1) / 2) * 34;
+    const extra = p.role === "DEF" && slot === same.length - 1 ? 210 * FIELD : 0;
+    return { x: G.ownGoalX + G.dir * (d0 + extra), y: clamp(PITCH.cy + off0 + spread, PITCH.top + 36, PITCH.bottom - 36), sprint: false };
+  }
+  return { ...formationSpot(p, sp.team === p.team), sprint: false };
+}
+
+// After a goal, the scorer runs to the corner and does the chosen celebration.
+function aiCelebrateSpot(p, T) {
+  const ce = game.celebration;
+  if (game.phase === "goal" && ce && ce.scorer) {
+    const sc = ce.scorer;
+    if (p === sc) {
+      const spot = ce.spot;
+      if (ce.type === "plane" && dist(p, spot) < 60) {
+        const a = game.time * 3;
+        return { x: spot.x + Math.cos(a) * 55 - T.dir * 40, y: spot.y + Math.sin(a) * 40 * (spot.y < PITCH.cy ? 1 : -1) + (spot.y < PITCH.cy ? 50 : -50), sprint: false };
+      }
+      if ((ce.type === "flip" || ce.type === "spin" || ce.type === "point") && ce.t > 0.45) {
+        return { x: p.x, y: p.y, sprint: false };
+      }
+      if (ce.type === "slide") return { x: spot.x, y: spot.y, sprint: ce.t < 0.3 };
+      return { x: spot.x, y: spot.y, sprint: true };
+    }
+    if (p.team === sc.team && p.role !== "GK" && ce.t > 0.8) {
+      // teammates run over to join in (a pile-on if that's the celebration)
+      const ring = ce.type === "pile" ? 6 : 30;
+      const a = pIndex(p) * 1.7;
+      return { x: sc.x + Math.cos(a) * ring, y: sc.y + Math.sin(a) * ring * 0.6, sprint: true };
+    }
+  }
+  return { ...formationSpot(p, false), sprint: false };
+}
+
+// Defending: press the ball, mark a runner, or hold the team shape.
+function aiDefendSpot(p, plan, dt, T) {
+  if (plan.presser === p) {
+    const goal = { x: T.ownGoalX, y: PITCH.cy };
+    const g = normalize(goal.x - ball.x, goal.y - ball.y);
+    const target = { x: ball.x + g.x * 6, y: ball.y + g.y * 6 };
+    maybeSlide(p, dt);
+    return { ...target, sprint: dist(p, ball) > 80 };
+  }
+  for (const [opp, marker] of plan.marks) {
+    if (marker === p) {
+      const g = normalize(T.ownGoalX - opp.x, PITCH.cy - opp.y);
+      const spot = formationSpot(p, false);
+      const tight = (game.teams[p.team] && game.teams[p.team].style === "defend") ? 0.1 : 0.22;
+      return { x: lerp(opp.x + g.x * 36, spot.x, tight), y: lerp(opp.y + g.y * 22, spot.y, tight), sprint: dist(p, opp) > 140 };
+    }
+  }
+  const back = formationSpot(p, false);
+  return { ...back, sprint: dist(p, back) > 180 && p.stamina > 0.35 };
+}
+
 // Main AI brain for one player: returns where to run (and whether to sprint)
 function aiDecide(p, dt) {
   const T = TEAMS[p.team];
@@ -2476,53 +2591,12 @@ function aiDecide(p, dt) {
     return { x: p.x + p.fooledDir.x * 60, y: p.y + p.fooledDir.y * 60, sprint: false };
   }
 
-  if (game.phase === "setpiece") {
-    const sp = game.setpiece;
-    if (sp.type === "kickoff" || p === sp.taker) return hold;
-    // Corner kick: attackers crowd the box (near post, penalty spot, far post)
-    if (sp.type === "corner" && p.team === sp.team && p.role !== "GK") {
-      const G = TEAMS[other(p.team)];
-      const nearTop = ball.y < PITCH.cy ? -1 : 1;
-      const same = teamPlayers(p.team).filter((q) => q.role === p.role);
-      const slot = Math.max(0, same.indexOf(p));
-      const spots = { DEF: [PEN_SPOT + 70, 0], MID: [PEN_SPOT - 10, -nearTop * 36], FWD: [64, nearTop * 18] };
-      const [d0, off0] = spots[p.role] || spots.MID;
-      const spread = (slot - (same.length - 1) / 2) * 34;
-      const extra = p.role === "DEF" && slot === same.length - 1 ? 210 * FIELD : 0;
-      return { x: G.ownGoalX + G.dir * (d0 + extra), y: clamp(PITCH.cy + off0 + spread, PITCH.top + 36, PITCH.bottom - 36), sprint: false };
-    }
-    return { ...formationSpot(p, sp.team === p.team), sprint: false };
-  }
+  if (game.phase === "setpiece") return aiSetpieceSpot(p, hold);
   if (game.phase === "dead" && game.pending && game.pending.type === "throw" && p === game.pending.taker) {
     const spot = game.pending;
     return { x: spot.x, y: spot.y, sprint: Math.hypot(p.x - spot.x, p.y - spot.y) > 80 };
   }
-  if (game.phase === "dead" || game.phase === "goal") {
-    const ce = game.celebration;
-    if (game.phase === "goal" && ce && ce.scorer) {
-      const sc = ce.scorer;
-      if (p === sc) {
-        // celebrate! run toward the corner, then hold the chosen move
-        const spot = ce.spot;
-        if (ce.type === "plane" && dist(p, spot) < 60) {
-          const a = game.time * 3;
-          return { x: spot.x + Math.cos(a) * 55 - T.dir * 40, y: spot.y + Math.sin(a) * 40 * (spot.y < PITCH.cy ? 1 : -1) + (spot.y < PITCH.cy ? 50 : -50), sprint: false };
-        }
-        if ((ce.type === "flip" || ce.type === "spin" || ce.type === "point") && ce.t > 0.45) {
-          return { x: p.x, y: p.y, sprint: false };
-        }
-        if (ce.type === "slide") return { x: spot.x, y: spot.y, sprint: ce.t < 0.3 };
-        return { x: spot.x, y: spot.y, sprint: true };
-      }
-      if (p.team === sc.team && p.role !== "GK" && ce.t > 0.8) {
-        // teammates run over to join in (a pile-on if that's the celebration)
-        const ring = ce.type === "pile" ? 6 : 30;
-        const a = pIndex(p) * 1.7;
-        return { x: sc.x + Math.cos(a) * ring, y: sc.y + Math.sin(a) * ring * 0.6, sprint: true };
-      }
-    }
-    return { ...formationSpot(p, false), sprint: false };
-  }
+  if (game.phase === "dead" || game.phase === "goal") return aiCelebrateSpot(p, T);
 
   if (p.role === "GK") return goalieAI(p, dt);
   if (ball.owner === p) return ownerAI(p, dt);
@@ -2533,26 +2607,7 @@ function aiDecide(p, dt) {
     return { x: ip.x, y: ip.y, sprint: dist(p, ip) > 90 };
   }
 
-  if (plan.mode === "defend") {
-    if (plan.presser === p) {
-      const goal = { x: T.ownGoalX, y: PITCH.cy };
-      const g = normalize(goal.x - ball.x, goal.y - ball.y);
-      const target = { x: ball.x + g.x * 6, y: ball.y + g.y * 6 };
-      maybeSlide(p, dt);
-      return { ...target, sprint: dist(p, ball) > 80 };
-    }
-    for (const [opp, marker] of plan.marks) {
-      if (marker === p) {
-        const g = normalize(T.ownGoalX - opp.x, PITCH.cy - opp.y);
-        const spot = formationSpot(p, false);
-        const tight = (game.teams[p.team] && game.teams[p.team].style === "defend") ? 0.1 : 0.22;
-        return { x: lerp(opp.x + g.x * 36, spot.x, tight), y: lerp(opp.y + g.y * 22, spot.y, tight), sprint: dist(p, opp) > 140 };
-      }
-    }
-    const back = formationSpot(p, false);
-    return { ...back, sprint: dist(p, back) > 180 && p.stamina > 0.35 };
-  }
-
+  if (plan.mode === "defend") return aiDefendSpot(p, plan, dt, T);
   if (plan.mode === "attack") return supportSpot(p);
   const shape = formationSpot(p, ball.lastTeam === p.team);
   return { ...shape, sprint: dist(p, shape) > 200 && p.stamina > 0.35 };
@@ -2799,6 +2854,8 @@ function aiTakeSetpiece(p, type) {
 
 // ---------------------------------------------------------------------
 // 13. PLAYER MOVEMENT
+// Each player speeds up, turns, and slides. Humans follow the joystick
+// or keys. Computer players follow the spot the AI picked.
 // ---------------------------------------------------------------------
 
 function startSlide(p) {
@@ -2822,114 +2879,131 @@ function fallDown(p, seconds) {
   if (ball.owner === p) ball.owner = null;
 }
 
+// Count down the short timers on one player: kicks, tricks, and dives.
+function tickPlayerTimers(p, dt) {
+  p.controlCD -= dt;
+  if (!ball.owner && dist(p, ball) > 50) p.touchSettle = 0;
+  p.skillCD -= dt; p.burst -= dt; p.fooled -= dt; p.noReact = (p.noReact || 0) - dt;
+  if (p.pendingDive && (p.pendingDive.t -= dt) <= 0) { if (p.state === "run") startDive(p, p.pendingDive.dy, 420); p.pendingDive = null; }
+  if (p.skill) { p.skillT -= dt; if (p.skillT <= 0 || ball.owner !== p && p.skill === "spin") { if (p.skill === "spin" && p.skillDir) { p.fx = p.skillDir.x; p.fy = p.skillDir.y; } p.skill = null; } }
+}
+
+// Sliding, diving, or lying down. The player slows, then gets back up.
+function slideOrLie(p, dt) {
+  p.stateTimer -= dt;
+  const drag = p.state === "slide" ? 0.15 : p.state === "dive" ? 0.4 : 0.02;
+  const f = Math.pow(drag, dt);
+  p.vx *= f; p.vy *= f;
+  if (p.stateTimer <= 0) {
+    if (p.state === "slide") fallDown(p, 0.35);       // get back up
+    else if (p.state === "dive") fallDown(p, 0.55);
+    else p.state = "run";
+  }
+}
+
+// Where this player wants to run this step. skip means they started a
+// slide while thinking, so the rest of the step is left alone.
+function wantedMove(p, dt, pen, sp) {
+  let want = { x: 0, y: 0 }, sprint = false, speedMult = 1;
+  const ctrl = game.phase === "goal" ? null : controllerOf(p);   // everyone celebrates by themselves
+  const human = !!ctrl;
+  if (human) {
+    const m = humanMove(ctrl);
+    sprint = !!ctrl.input.sprint;
+    if (m.x || m.y) {
+      // turn toward the input direction quickly (but not instantly)
+      const k = Math.min(1, dt * 14);
+      const nf = normalize(lerp(p.fx, m.x, k) + 1e-3 * -p.fy, lerp(p.fy, m.y, k) + 1e-3 * p.fx);
+      p.fx = nf.x; p.fy = nf.y;
+    }
+    want = m;
+    updateHumanKick(ctrl, dt);
+  } else {
+    const t = aiDecide(p, dt);
+    if (p.state !== "run") return { skip: true };
+    speedMult = aiSettings(p.team).speed * (p.role === "GK" ? 0.95 : 1);
+    sprint = t.sprint && p.stamina > 0.15;
+    const dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy);
+    if (d > 3) {
+      const arrive = Math.min(1, d / 60);   // slow down when arriving
+      want = { x: dx / d * arrive, y: dy / d * arrive };
+    }
+  }
+  // PENALTY: the taker aims (up/down moves the aim marker), the goalie
+  // picks a dive (up / down, left/right = stay in the middle)
+  if (pen && (game.phase === "setpiece" || game.phase === "shootout") && (p === pen.taker || p === pen.keeper)) {
+    if (p === pen.taker && human) {
+      pen.aimY = clamp(pen.aimY + want.y * PEN_AIM_SPEED * dt, GOAL_TOP + 6, GOAL_BOTTOM - 6);
+    }
+    if (p === pen.keeper && human && Math.hypot(want.x, want.y) > 0.3) {
+      pen.gkChoice = Math.abs(want.y) > Math.abs(want.x) ? Math.sign(want.y) : 0;
+    }
+    if (p === pen.taker) { const f = normalize(TEAMS[p.team].targetGoalX - p.x, pen.aimY - p.y); p.fx = f.x; p.fy = f.y; }
+    want = { x: 0, y: 0 };
+  } else if (game.phase === "shootout" || game.phase === "pkflight") {
+    want = { x: 0, y: 0 };   // shootout: the others watch from the halfway line
+  } else if (sp() && (p === sp().taker || sp().type === "kickoff")) {
+    // Set piece taker (and everyone at kickoff) stands still
+    if (human && (want.x || want.y)) { const n = normalize(want.x, want.y); p.fx = n.x; p.fy = n.y; }
+    want = { x: 0, y: 0 };
+  }
+  // Overhead throw: both feet stay on the touchline until the arms finish.
+  if ((p.throwT || 0) > 0) { want = { x: 0, y: 0 }; sprint = false; }
+  // ROULETTE: spin away sideways with the ball
+  if (p.skill === "spin" && ball.owner === p && p.skillDir) { want = { x: p.skillDir.x, y: p.skillDir.y }; speedMult *= 1.1; }
+  return { want: want, sprint: sprint, speedMult: speedMult, human: human };
+}
+
+// Speed up toward the wanted direction. Sprint uses stamina.
+function runToward(p, dt, move, sp) {
+  const want = move.want, sprint = move.sprint, speedMult = move.speedMult, human = move.human;
+  const body = boosts(p);
+  const moving = Math.hypot(want.x, want.y) > 0.3;
+  p.sprinting = sprint && moving && p.stamina > 0.02;
+  if (p.sprinting) p.stamina = Math.max(0, p.stamina - STAMINA_DRAIN * body.stamDrain * dt);
+  else p.stamina = Math.min(1, p.stamina + STAMINA_REGEN * dt);
+  if (game.admin && game.admin.infiniteStamina && adminMine(p)) p.stamina = 1;
+
+  let maxSpeed = RUN_SPEED * speedMult * body.run;
+  if (p.sprinting) maxSpeed *= SPRINT_MULT * body.sprint;
+  if (ball.owner === p) maxSpeed *= DRIBBLE_MULT;
+  if (p.stamina < 0.15) maxSpeed *= 0.88; // tired legs
+  if (p.burst > 0) maxSpeed *= 1.35;       // knock-on burst
+  if (p.skill === "stepover") maxSpeed *= 0.8;
+
+  // Momentum: velocity changes gradually toward the wanted velocity
+  const tvx = want.x * maxSpeed, tvy = want.y * maxSpeed;
+  let dvx = tvx - p.vx, dvy = tvy - p.vy;
+  const dv = Math.hypot(dvx, dvy);
+  const spdNow = Math.hypot(p.vx, p.vy);
+  const wantSpd = Math.hypot(tvx, tvy);
+  const dot = spdNow > 8 && wantSpd > 8 ? (p.vx * tvx + p.vy * tvy) / (spdNow * wantSpd) : 1;
+  const stopping = wantSpd < 30 && spdNow > 40;
+  // Turning takes longer than setting off. Stopping is still fairly quick.
+  const maxChange = ACCEL * (stopping ? 1.35 : dot < 0.35 ? 0.62 : 1) * dt;
+  if (dv > maxChange) { dvx = dvx / dv * maxChange; dvy = dvy / dv * maxChange; }
+  p.vx += dvx; p.vy += dvy;
+
+  // AI players look where they run (or at the ball when standing)
+  if (!human && !(sp() && p === sp().taker)) {
+    const spd = Math.hypot(p.vx, p.vy);
+    if (spd > 30) { p.fx = p.vx / spd; p.fy = p.vy / spd; }
+    else { const b = normalize(ball.x - p.x, ball.y - p.y); p.fx = b.x; p.fy = b.y; }
+  }
+}
+
 function updatePlayers(dt) {
   // the current set piece (or null). A function, because a kick during
   // this loop can end the set piece.
   const sp = () => (game.phase === "setpiece" ? game.setpiece : null);
   const pen = game.penalty;
   for (const p of players) {
-    p.controlCD -= dt;
-    if (!ball.owner && dist(p, ball) > 50) p.touchSettle = 0;
-    // trick + "fooled" timers
-    p.skillCD -= dt; p.burst -= dt; p.fooled -= dt; p.noReact = (p.noReact || 0) - dt;
-    if (p.pendingDive && (p.pendingDive.t -= dt) <= 0) { if (p.state === "run") startDive(p, p.pendingDive.dy, 420); p.pendingDive = null; }
-    if (p.skill) { p.skillT -= dt; if (p.skillT <= 0 || ball.owner !== p && p.skill === "spin") { if (p.skill === "spin" && p.skillDir) { p.fx = p.skillDir.x; p.fy = p.skillDir.y; } p.skill = null; } }
-
-    // --- Special states: sliding, diving, lying on the grass ---
-    if (p.state !== "run") {
-      p.stateTimer -= dt;
-      const drag = p.state === "slide" ? 0.15 : p.state === "dive" ? 0.4 : 0.02;
-      const f = Math.pow(drag, dt);
-      p.vx *= f; p.vy *= f;
-      if (p.stateTimer <= 0) {
-        if (p.state === "slide") fallDown(p, 0.35);       // get back up
-        else if (p.state === "dive") fallDown(p, 0.55);
-        else p.state = "run";
-      }
-    } else {
-      // --- Normal running: work out the wanted velocity ---
-      let want = { x: 0, y: 0 }, sprint = false, speedMult = 1;
-      const ctrl = game.phase === "goal" ? null : controllerOf(p);   // everyone celebrates by themselves
-      const human = !!ctrl;
-      if (human) {
-        const m = humanMove(ctrl);
-        sprint = !!ctrl.input.sprint;
-        if (m.x || m.y) {
-          // turn toward the input direction quickly (but not instantly)
-          const k = Math.min(1, dt * 14);
-          const nf = normalize(lerp(p.fx, m.x, k) + 1e-3 * -p.fy, lerp(p.fy, m.y, k) + 1e-3 * p.fx);
-          p.fx = nf.x; p.fy = nf.y;
-        }
-        want = m;
-        updateHumanKick(ctrl, dt);
-      } else {
-        const t = aiDecide(p, dt);
-        if (p.state !== "run") continue; // started a slide this frame
-        speedMult = aiSettings(p.team).speed * (p.role === "GK" ? 0.95 : 1);
-        sprint = t.sprint && p.stamina > 0.15;
-        const dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy);
-        if (d > 3) {
-          const arrive = Math.min(1, d / 60);   // slow down when arriving
-          want = { x: dx / d * arrive, y: dy / d * arrive };
-        }
-      }
-      // PENALTY: the taker aims (up/down moves the aim marker), the goalie
-      // picks a dive (up / down, left/right = stay in the middle)
-      if (pen && (game.phase === "setpiece" || game.phase === "shootout") && (p === pen.taker || p === pen.keeper)) {
-        if (p === pen.taker && human) {
-          pen.aimY = clamp(pen.aimY + want.y * PEN_AIM_SPEED * dt, GOAL_TOP + 6, GOAL_BOTTOM - 6);
-        }
-        if (p === pen.keeper && human && Math.hypot(want.x, want.y) > 0.3) {
-          pen.gkChoice = Math.abs(want.y) > Math.abs(want.x) ? Math.sign(want.y) : 0;
-        }
-        if (p === pen.taker) { const f = normalize(TEAMS[p.team].targetGoalX - p.x, pen.aimY - p.y); p.fx = f.x; p.fy = f.y; }
-        want = { x: 0, y: 0 };
-      } else if (game.phase === "shootout" || game.phase === "pkflight") {
-        want = { x: 0, y: 0 };   // shootout: the others watch from the halfway line
-      } else if (sp() && (p === sp().taker || sp().type === "kickoff")) {
-        // Set piece taker (and everyone at kickoff) stands still
-        if (human && (want.x || want.y)) { const n = normalize(want.x, want.y); p.fx = n.x; p.fy = n.y; }
-        want = { x: 0, y: 0 };
-      }
-      // Overhead throw: both feet stay on the touchline until the arms finish.
-      if ((p.throwT || 0) > 0) { want = { x: 0, y: 0 }; sprint = false; }
-      // ROULETTE: spin away sideways with the ball
-      if (p.skill === "spin" && ball.owner === p && p.skillDir) { want = { x: p.skillDir.x, y: p.skillDir.y }; speedMult *= 1.1; }
-
-      // --- Sprint + stamina (a high stamina stat, or the Engine trait, tires slower) ---
-      const body = boosts(p);
-      const moving = Math.hypot(want.x, want.y) > 0.3;
-      p.sprinting = sprint && moving && p.stamina > 0.02;
-      if (p.sprinting) p.stamina = Math.max(0, p.stamina - STAMINA_DRAIN * body.stamDrain * dt);
-      else p.stamina = Math.min(1, p.stamina + STAMINA_REGEN * dt);
-      if (game.admin && game.admin.infiniteStamina && adminMine(p)) p.stamina = 1;
-
-      let maxSpeed = RUN_SPEED * speedMult * body.run;
-      if (p.sprinting) maxSpeed *= SPRINT_MULT * body.sprint;
-      if (ball.owner === p) maxSpeed *= DRIBBLE_MULT;
-      if (p.stamina < 0.15) maxSpeed *= 0.88; // tired legs
-      if (p.burst > 0) maxSpeed *= 1.35;       // knock-on burst
-      if (p.skill === "stepover") maxSpeed *= 0.8;
-
-      // --- Momentum: velocity changes gradually toward the wanted velocity ---
-      const tvx = want.x * maxSpeed, tvy = want.y * maxSpeed;
-      let dvx = tvx - p.vx, dvy = tvy - p.vy;
-      const dv = Math.hypot(dvx, dvy);
-      const spdNow = Math.hypot(p.vx, p.vy);
-      const wantSpd = Math.hypot(tvx, tvy);
-      const dot = spdNow > 8 && wantSpd > 8 ? (p.vx * tvx + p.vy * tvy) / (spdNow * wantSpd) : 1;
-      const stopping = wantSpd < 30 && spdNow > 40;
-      // Turning takes longer than setting off. Stopping is still fairly quick.
-      const maxChange = ACCEL * (stopping ? 1.35 : dot < 0.35 ? 0.62 : 1) * dt;
-      if (dv > maxChange) { dvx = dvx / dv * maxChange; dvy = dvy / dv * maxChange; }
-      p.vx += dvx; p.vy += dvy;
-
-      // AI players look where they run (or at the ball when standing)
-      if (!human && !(sp() && p === sp().taker)) {
-        const sp = Math.hypot(p.vx, p.vy);
-        if (sp > 30) { p.fx = p.vx / sp; p.fy = p.vy / sp; }
-        else { const b = normalize(ball.x - p.x, ball.y - p.y); p.fx = b.x; p.fy = b.y; }
-      }
+    tickPlayerTimers(p, dt);
+    if (p.state !== "run") slideOrLie(p, dt);
+    else {
+      const move = wantedMove(p, dt, pen, sp);
+      if (move.skip) continue; // started a slide this frame
+      runToward(p, dt, move, sp);
     }
 
     p.x += p.vx * dt;
@@ -2978,7 +3052,9 @@ function keepAwayFromSetpiece() {
 }
 
 // ---------------------------------------------------------------------
-// 14. RULES (goals, out of play, restarts)
+// 14. RULES: GOALS AND RESTARTS
+// A goal, a throw-in, a corner, or a goal kick stops play. Then the
+// match sets up the next kick. Goal celebrations live here too.
 // ---------------------------------------------------------------------
 
 function checkOutOfPlay() {
@@ -3205,7 +3281,9 @@ function nearestOutfield(team, spot) {
 }
 
 // ---------------------------------------------------------------------
-// 15. FOULS, CARDS + PENALTIES
+// 15. FOULS, CARDS, AND PENALTIES
+// A late or heavy challenge can be a foul. Two yellow cards, or one
+// red card, send a player off. A foul in the box is a penalty.
 // ---------------------------------------------------------------------
 // A push, a shirt-pull, or a late tackle while the two of them are tangled.
 // Not every bump: it has to be from behind, late, or a real shove.
@@ -3372,6 +3450,8 @@ function aiPenalty(p) {
 
 // ---------------------------------------------------------------------
 // 16. OFFSIDE
+// A player is offside if they are nearer the goal than the ball and
+// the second-last defender when a teammate plays the ball forward.
 // ---------------------------------------------------------------------
 // "depth" = how far up the pitch a point is for a team (0 = its own goal line)
 function depthFor(team, pt) { return (pt.x - TEAMS[team].ownGoalX) * TEAMS[team].dir; }
@@ -3804,7 +3884,81 @@ function updateOfficials(dt) {
 
 // ---------------------------------------------------------------------
 // 19. MAIN UPDATE  (called 120 times a second)
+// The match is always in one phase. Each helper below runs one phase.
 // ---------------------------------------------------------------------
+
+// Waiting for a kickoff, throw-in, corner, goal kick, free kick, or penalty.
+function updateSetpiece(dt) {
+  game.live = 0;
+  assignActive("blue", dt); assignActive("red", dt);
+  computePlans();
+  updatePlayers(dt);
+  if (game.phase === "setpiece") {
+    const sp = game.setpiece;
+    sp.timer -= dt;
+    // Computer takers go after a short pause; humans get 7 seconds (12 for penalties)
+    if (sp.timer <= 0) aiTakeSetpiece(sp.taker, sp.type);
+  }
+}
+
+// Open play: the clock runs, players move, the ball flies, rules are checked.
+function updatePlay(dt) {
+  if (!(game.admin && game.admin.clockPaused)) game.clock += dt;
+  if (game.timeLimit && !game.halfSaid && game.clock >= game.timeLimit / 2 && game.clock < game.timeLimit) {
+    game.halfSaid = true;
+    say(pickCall("half"), "#ffe14a", 2.6);
+  }
+  assignActive("blue", dt); assignActive("red", dt);
+  computePlans();
+  updatePlayers(dt);
+  updateBall(dt);
+  ballContacts(dt);
+  if (game.phase === "play") {
+    game.live = (game.live || 0) + dt;
+    if (game.live > 5) contactFouls(dt);
+  } else game.live = 0;
+  checkOutOfPlay();
+  if (game.phase === "play" && game.timeLimit && game.clock >= game.timeLimit) fullTime();
+}
+
+// The ball is out. After a short pause, set up the restart.
+function updateDead(dt) {
+  game.timer -= dt;
+  computePlans();
+  updatePlayers(dt);
+  updateBall(dt);
+  if (game.timer <= 0) {
+    const pd = game.pending;
+    if (game.timeLimit && game.clock >= game.timeLimit) fullTime();
+    else beginSetpiece(pd.type, pd.team, pd.x, pd.y, pd.taker, pd.indirect);
+  }
+}
+
+// A goal was scored. Players celebrate, then the other team kicks off.
+function updateGoal(dt) {
+  game.timer -= dt;
+  if (game.celebration) game.celebration.t += dt;
+  updatePlayers(dt);
+  updateBall(dt);
+  if (game.timer <= 0) {
+    game.celebration = null;
+    // Goals never end the match. Only the clock does (after the celebration).
+    if (game.timeLimit && game.clock >= game.timeLimit) fullTime();
+    else beginSetpiece("kickoff", other(game.lastScorer), PITCH.cx, PITCH.cy);
+  }
+}
+
+// Between penalty kicks in a shootout.
+function updateShootoutWait(dt) {
+  game.timer -= dt;
+  updatePlayers(dt);
+  updateBall(dt);
+  if (game.timer <= 0) {
+    if (game.shootout.done) endGame(game.shootout.winner);
+    else nextShootoutKick();
+  }
+}
+
 function update(dt) {
   game.time += dt;
   processPresses();
@@ -3812,66 +3966,12 @@ function update(dt) {
   if (game.cardPopup && (game.cardPopup.timer -= dt) <= 0) game.cardPopup = null;
   if (game.flag && (game.flag.timer -= dt) <= 0) game.flag = null;
 
-  if (game.phase === "setpiece") {
-    game.live = 0;
-    assignActive("blue", dt); assignActive("red", dt);
-    computePlans();
-    updatePlayers(dt);
-    if (game.phase === "setpiece") {
-      const sp = game.setpiece;
-      sp.timer -= dt;
-      // Computer takers go after a short pause; humans get 7 seconds (12 for penalties)
-      if (sp.timer <= 0) aiTakeSetpiece(sp.taker, sp.type);
-    }
-  } else if (game.phase === "play") {
-    if (!(game.admin && game.admin.clockPaused)) game.clock += dt;
-    if (game.timeLimit && !game.halfSaid && game.clock >= game.timeLimit / 2 && game.clock < game.timeLimit) {
-      game.halfSaid = true;
-      say(pickCall("half"), "#ffe14a", 2.6);
-    }
-    assignActive("blue", dt); assignActive("red", dt);
-    computePlans();
-    updatePlayers(dt);
-    updateBall(dt);
-    ballContacts(dt);
-    if (game.phase === "play") {
-      game.live = (game.live || 0) + dt;
-      if (game.live > 5) contactFouls(dt);
-    } else game.live = 0;
-    checkOutOfPlay();
-    if (game.phase === "play" && game.timeLimit && game.clock >= game.timeLimit) fullTime();
-  } else if (game.phase === "dead") {
-    game.timer -= dt;
-    computePlans();
-    updatePlayers(dt);
-    updateBall(dt);
-    if (game.timer <= 0) {
-      const pd = game.pending;
-      if (game.timeLimit && game.clock >= game.timeLimit) fullTime();
-      else beginSetpiece(pd.type, pd.team, pd.x, pd.y, pd.taker, pd.indirect);
-    }
-  } else if (game.phase === "goal") {
-    game.timer -= dt;
-    if (game.celebration) game.celebration.t += dt;
-    updatePlayers(dt);
-    updateBall(dt);
-    if (game.timer <= 0) {
-      game.celebration = null;
-      // Goals never end the match. Only the clock does (after the celebration).
-      if (game.timeLimit && game.clock >= game.timeLimit) fullTime();
-      else beginSetpiece("kickoff", other(game.lastScorer), PITCH.cx, PITCH.cy);
-    }
-  } else if (game.phase === "shootout") {
-    game.timer -= dt;
-    updatePlayers(dt);
-    updateBall(dt);
-    if (game.timer <= 0) {
-      if (game.shootout.done) endGame(game.shootout.winner);
-      else nextShootoutKick();
-    }
-  } else if (game.phase === "pkflight") {
-    updatePkFlight(dt);
-  }
+  if (game.phase === "setpiece") updateSetpiece(dt);
+  else if (game.phase === "play") updatePlay(dt);
+  else if (game.phase === "dead") updateDead(dt);
+  else if (game.phase === "goal") updateGoal(dt);
+  else if (game.phase === "shootout") updateShootoutWait(dt);
+  else if (game.phase === "pkflight") updatePkFlight(dt);
   if (game.phase !== "win") updateOfficials(dt);
 }
 

@@ -4,6 +4,7 @@
    colours and shapes. Blue Stars and Red Rockets are made-up teams, so
    their flags are original. Nothing here is a federation crest or a
    club / publisher logo.
+   To add a flag, draw it in this file and give it a size in FLAG_RATIO.
    ===================================================================== */
 
 // Width divided by height. These are the usual official proportions.

@@ -2,6 +2,9 @@
 // Every name is made up. Real players, clubs, and FIFA/EA names stay out
 // of the game so it can be published later. A player can rename someone
 // on their own device; that rename is never the default.
+//
+// Each team has 11 players. The numbers after the name are pace, shooting,
+// passing, dribbling, defending, stamina, and goalkeeping.
 
 const SKIN = ["#ffdbac", "#f1c27d", "#e0ac69", "#c68642", "#8d5524", "#5c3317", "#3d2314"];
 const HAIR = ["#111111", "#2b1b0e", "#6b3e1e", "#d9b25f", "#b7410e", "#eeeeee", "#4a3728"];

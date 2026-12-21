@@ -18,6 +18,10 @@
      B. SOUND             F. CAMERA
      C. NETWORK           G. DRAWING (same look as the offline game)
      D. SNAPSHOTS         H. SCREENS (lobby, win, menu) + MAIN LOOP
+
+   This file starts the online game in the browser. The match rules are
+   in game.js. The network link is in src/p2p_net.js (GitHub Pages) or
+   src/client_ws.js (the Node server).
    ===================================================================== */
 "use strict";
 

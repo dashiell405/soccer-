@@ -23,6 +23,9 @@ Outputs:
   index.html, online.html, sw.js      GitHub Pages site (via tools/build_pages.py)
 
 Run:  python3 build.py
+
+Edit the files in src/. Do not edit soccer.html, game.js, or online.js
+by hand: the next build overwrites them. CODE_GUIDE.md is the map.
 """
 import os, subprocess, sys
 

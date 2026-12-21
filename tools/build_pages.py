@@ -12,6 +12,10 @@ domain root).
 
 Run from the repo root:  python3 tools/build_pages.py
 build.py calls this after it writes soccer.html.
+
+This script also writes sw.js. Change the cache name there (VERSION)
+when the saved files change, so phones pick up the new game.
+The family help page at /help/ is left alone on purpose.
 """
 import json, os, re, shutil, sys
 
@@ -109,7 +113,7 @@ SW_JS = r'''/* =================================================================
    This worker must not intercept those requests, or phones cannot connect.
    Change VERSION when you change the list of files below.
    ===================================================================== */
-const VERSION = "floodlight-kickoff-pages-v48";
+const VERSION = "floodlight-kickoff-pages-v49";
 const NATIVE_APP = self.location && (self.location.protocol === "capacitor:" || self.location.protocol === "ionic:");
 const APP_SHELL = [
   "./",
@@ -368,7 +372,7 @@ def main():
         if re.search(r'''(?:href|src|register)\s*[\(=]\s*["']/(?!/)''', text):
             raise SystemExit(rel + " has a root-absolute URL; Pages needs relative paths")
     sw = open(os.path.join(ROOT, "sw.js"), encoding="utf-8").read()
-    if sw.count("floodlight-kickoff-pages-v48") != 1 or "stadium-soccer-pages-" not in sw or "assets/cover.png" not in sw or "url.origin !== self.location.origin" not in sw or "capacitor:" not in sw or "/help/" not in sw:
+    if sw.count("floodlight-kickoff-pages-v49") != 1 or "stadium-soccer-pages-" not in sw or "assets/cover.png" not in sw or "url.origin !== self.location.origin" not in sw or "capacitor:" not in sw or "/help/" not in sw:
         raise SystemExit("service worker is missing the cache bump or the cross-origin bypass")
     online_js = open(os.path.join(ROOT, "online.js"), encoding="utf-8").read()
     if "new WebSocket" in online_js or "peer.connect" not in online_js or "stun:stun.l.google.com:19302" not in online_js:

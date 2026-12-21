@@ -3,7 +3,8 @@
    The message is only "menu or match" and "online or solo".
    No name, email, or account id is sent.
    The helpers panel is the only place that shows the numbers.
-   If the internet is down, the panel says Offline and the match still runs. */
+   If the internet is down, the panel says Offline and the match still runs.
+   This is the "who is playing" counter. It does not change the match. */
 (function (root) {
   function peoplePhrase(n) {
     n = Math.max(0, Math.round(Number(n) || 0));
