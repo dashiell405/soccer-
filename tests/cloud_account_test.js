@@ -236,10 +236,18 @@ assert.ok(cloudSrc.indexOf("Log out") >= 0);
 assert.ok(cloudSrc.indexOf("Change password") >= 0);
 assert.ok(cloudSrc.indexOf("kickoff://login") >= 0);
 assert.ok(cfg.indexOf("kickoff://login") >= 0);
+assert.strictEqual(Cloud.afterSignInGoesHome(false), true);
+assert.strictEqual(Cloud.afterSignInGoesHome(true), false);
+assert.ok(cloudSrc.indexOf("finishSuccessfulSignIn") >= 0);
+assert.ok(cloudSrc.indexOf("Signing in...") >= 0);
+assert.ok(cloudSrc.indexOf("Creating your account...") >= 0);
+assert.ok(cloudSrc.indexOf("accountToast") >= 0);
+assert.ok(cloudSrc.indexOf("goToMenu") >= 0);
+assert.ok(cloudSrc.indexOf("matchRunning()") >= 0);
 
 const sw = fs.readFileSync(path.join(root, "tools/build_pages.py"), "utf8");
-assert.ok(sw.indexOf("floodlight-kickoff-pages-v49") >= 0);
-assert.ok(sw.indexOf("floodlight-kickoff-pages-v48") < 0);
+assert.ok(sw.indexOf("floodlight-kickoff-pages-v50") >= 0);
+assert.ok(sw.indexOf("floodlight-kickoff-pages-v49") < 0);
 assert.ok(sw.indexOf('includes("/help/")') >= 0);
 const settingsSrc = fs.readFileSync(path.join(root, "src/settings.js"), "utf8");
 assert.ok(settingsSrc.indexOf("touch-action: pan-y") >= 0);
@@ -287,6 +295,9 @@ assert.ok(Cloud.friendlyAuthError({ message: "Failed to fetch" }, "password").in
 assert.ok(Cloud.friendlyAuthError({ status: 429, message: "too many requests" }, "password").indexOf("Too many tries") >= 0);
 assert.ok(Cloud.friendlyAuthError({ message: "email rate limit exceeded" }).indexOf("another email") >= 0);
 assert.ok(Cloud.confirmEmailMessage().indexOf("Confirm email") >= 0);
+assert.strictEqual(Cloud.authReason({ code: "email_address_invalid", message: "Email address is invalid" }), "confirm-email");
+assert.strictEqual(Cloud.friendlyAuthError({ code: "email_address_invalid", message: "Email address is invalid" }, "password"), Cloud.confirmEmailMessage());
+assert.ok(Cloud.friendlyAuthError({ code: "over_email_send_rate_limit", message: "email rate limit exceeded" }, "password").indexOf("Too many tries") >= 0);
 assert.strictEqual(Cloud.signupOutcome({ data: { user: { id: "u" }, session: { access_token: "tok" } } }).ok, true);
 assert.strictEqual(Cloud.signupOutcome({ data: { user: { identities: [] }, session: null } }).reason, "taken");
 assert.strictEqual(Cloud.signupOutcome({
