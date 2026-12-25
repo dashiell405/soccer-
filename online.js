@@ -6617,13 +6617,13 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
     const msg = String((error && (error.message || error.error_description || error.code)) || "");
     const low = msg.toLowerCase();
     const status = Number(error && (error.status || error.statusCode)) || 0;
-    const code = String(error && error.code || "");
-    if (!low && !status) return "unknown";
-    if (status === 429 || code === "over_request_rate_limit" || low.indexOf("rate") >= 0 || low.indexOf("once every") >= 0 || low.indexOf("too many") >= 0) return "rate";
+    const code = String((error && (error.code || error.error_code)) || "");
+    if (!low && !status && !code) return "unknown";
+    if (status === 429 || code === "over_request_rate_limit" || code === "over_email_send_rate_limit" || low.indexOf("rate") >= 0 || low.indexOf("once every") >= 0 || low.indexOf("too many") >= 0) return "rate";
     if (low.indexOf("fetch") >= 0 || low.indexOf("network") >= 0 || low.indexOf("failed to fetch") >= 0 || low.indexOf("offline") >= 0) return "offline";
     if (low.indexOf("already") >= 0 || low.indexOf("registered") >= 0 || low.indexOf("exists") >= 0 || low.indexOf("taken") >= 0 || low.indexOf("duplicate") >= 0 || low.indexOf("unique") >= 0 || code === "23505") return "taken";
     if (low.indexOf("invalid login") >= 0 || low.indexOf("invalid credentials") >= 0 || low.indexOf("invalid grant") >= 0) return "bad-login";
-    if (low.indexOf("confirm") >= 0 && low.indexOf("email") >= 0) return "confirm-email";
+    if (code === "email_address_invalid" || (low.indexOf("email") >= 0 && low.indexOf("invalid") >= 0) || (low.indexOf("confirm") >= 0 && low.indexOf("email") >= 0)) return "confirm-email";
     if (low.indexOf("password") >= 0 && (low.indexOf("least") >= 0 || low.indexOf("short") >= 0 || low.indexOf("weak") >= 0 || low.indexOf("characters") >= 0 || code === "weak_password")) return "weak-password";
     if (low.indexOf("email") >= 0 && low.indexOf("invalid") >= 0) return "bad-email";
     if (low.indexOf("token") >= 0 || low.indexOf("otp") >= 0 || low.indexOf("expired") >= 0) return "bad-code";
@@ -6851,6 +6851,7 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
     usernameFromUser: usernameFromUser,
     mergeProgress: mergeProgress,
     confirmEmailMessage: confirmEmailMessage,
+    afterSignInGoesHome: function (matchIsRunning) { return !matchIsRunning; },
     paint: function () {},
     signOut: function () {},
     open: function () {},
@@ -6912,13 +6913,78 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
       if (el) el.textContent = text;
       return;
     }
-    nodes.forEach(function (el) { el.textContent = text; });
+    nodes.forEach(function (el) {
+      el.textContent = text;
+      try { el.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (e) { /* old browser */ }
+    });
   }
   function labelMenu() {
     const btn = document.getElementById("accountMenuBtn");
     if (!btn) return;
     const signed = !!(state.session && state.session.user);
-    btn.textContent = signed ? "Account" : "Sign in";
+    const who = signed ? signedUsername() : "";
+    btn.textContent = signed ? (who || "Account") : "Sign in";
+  }
+  function withAuthTimeout(promise, ms) {
+    return new Promise(function (resolve, reject) {
+      const timer = setTimeout(function () { reject(new Error("timeout")); }, ms || 18000);
+      Promise.resolve(promise).then(function (value) {
+        clearTimeout(timer);
+        resolve(value);
+      }, function (err) {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+  }
+  function showToast(text) {
+    let el = document.getElementById("accountToast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "accountToast";
+      el.setAttribute("role", "status");
+      el.setAttribute("aria-live", "polite");
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(showToast.timer);
+    showToast.timer = setTimeout(function () { el.hidden = true; }, 3600);
+  }
+  function hideAccountOverlay() {
+    const el = document.getElementById("accountScreen");
+    if (el) el.classList.add("hidden");
+  }
+  function closeSettingsOverlay() {
+    try {
+      if (typeof GameSettings !== "undefined" && GameSettings.close) GameSettings.close();
+    } catch (e) { /* settings may not be mounted yet */ }
+  }
+  function finishSuccessfulSignIn(message) {
+    const who = signedUsername();
+    const text = message || (who ? ("Signed in as " + who + ".") : "Signed in.");
+    setStatus(text);
+    labelMenu();
+    refreshGame();
+    closeSettingsOverlay();
+    hideAccountOverlay();
+    if (matchRunning()) {
+      try {
+        if (typeof showScreen === "function" && document.getElementById("pauseScreen")) {
+          const pausedNow = typeof paused !== "undefined" ? !!paused : true;
+          showScreen(pausedNow ? "pauseScreen" : null);
+        }
+      } catch (e) { /* online pages restore their own screens */ }
+      showToast(who ? ("Signed in as " + who) : "Signed in");
+      api.paint();
+      return;
+    }
+    try {
+      if (typeof goToMenu === "function") goToMenu();
+      else if (typeof showScreen === "function" && document.getElementById("menu")) showScreen("menu");
+    } catch (e) { /* stay on the current online lobby or home */ }
+    showToast(who ? ("Signed in as " + who) : "Signed in");
+    api.paint();
   }
   function signedUsername() {
     return state.username || usernameFromUser(state.session && state.session.user) || "";
@@ -7333,9 +7399,13 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
         setStatus("Sign-in needs the internet. You can keep playing on this phone.");
         return;
       }
-      const result = await client.auth.verifyOtp({ email: email, token: token, type: "email" });
+      const result = await withAuthTimeout(client.auth.verifyOtp({ email: email, token: token, type: "email" }));
       if (result.error) { setStatus(friendlyAuthError(result.error)); return; }
-      setStatus("Signed in. Checking the saved game...");
+      if (result.data && result.data.session) {
+        state.session = result.data.session;
+        state.mode = "signed-in";
+      }
+      finishSuccessfulSignIn("Signed in. Checking the saved game...");
     } catch (e) {
       setStatus("Sign-in needs the internet. You can keep playing on this phone.");
     } finally {
@@ -7474,27 +7544,35 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
     if (!allowTry()) { setStatus("Too many tries. Wait a minute, then try again."); return; }
     if (offlineNow()) { setStatus("Sign-in needs the internet. You can keep playing on this phone."); return; }
     state.busy = true;
+    setStatus("Signing in...");
     api.paint();
+    let signedInNow = false;
     try {
-      const client = await clientOrNull();
+      const client = await withAuthTimeout(clientOrNull());
       if (!client) {
         setStatus("Sign-in needs the internet. You can keep playing on this phone.");
         return;
       }
-      const result = await client.auth.signInWithPassword({
+      const result = await withAuthTimeout(client.auth.signInWithPassword({
         email: playerEmail(name),
         password: state.loginPassword,
-      });
+      }));
       if (result.error) { setStatus(friendlyAuthError(result.error, "password")); return; }
       state.username = name;
       state.loginPassword = "";
+      if (result.data && result.data.session) {
+        state.session = result.data.session;
+        state.mode = "signed-in";
+      }
       await rememberUsername(client, name);
-      setStatus("Signed in as " + (state.username || name) + ". Checking the saved game...");
+      signedInNow = true;
+      setStatus("Signed in as " + (state.username || name) + ".");
     } catch (e) {
       setStatus("Sign-in needs the internet. You can keep playing on this phone.");
     } finally {
       state.busy = false;
-      api.paint();
+      if (signedInNow) finishSuccessfulSignIn("Signed in as " + (state.username || name) + ".");
+      else api.paint();
     }
   }
   async function createAccount() {
@@ -7509,25 +7587,27 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
     if (state.nameNote === "That username is taken.") { setStatus("That username is taken. Try another."); return; }
     if (offlineNow()) { setStatus("Sign-in needs the internet. You can keep playing on this phone."); return; }
     state.busy = true;
+    setStatus("Creating your account...");
     api.paint();
+    let signedInNow = false;
     try {
-      const client = await clientOrNull();
+      const client = await withAuthTimeout(clientOrNull());
       if (!client) {
         setStatus("Sign-in needs the internet. You can keep playing on this phone.");
         return;
       }
       try {
-        const avail = await client.rpc("username_available", { p_name: name });
+        const avail = await withAuthTimeout(client.rpc("username_available", { p_name: name }));
         if (!avail.error && avail.data === false) {
           setStatus("That username is taken. Try another.");
           return;
         }
       } catch (e) { /* the sign-up itself still rejects a used name */ }
-      const result = await client.auth.signUp({
+      const result = await withAuthTimeout(client.auth.signUp({
         email: playerEmail(name),
         password: pw,
         options: { data: { username: name } },
-      });
+      }));
       const outcome = signupOutcome(result);
       if (!outcome.ok) {
         if (outcome.reason === "confirm-email") setStatus(confirmEmailMessage());
@@ -7540,6 +7620,10 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
       state.username = name;
       state.createPassword = "";
       state.createConfirm = "";
+      if (result.data && result.data.session) {
+        state.session = result.data.session;
+        state.mode = "signed-in";
+      }
       const claimed = await rememberUsername(client, name);
       if (!claimed.ok && claimed.reason === "taken") {
         try { await client.auth.signOut(); } catch (e2) { /* show taken either way */ }
@@ -7548,12 +7632,14 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
         setStatus("That username is taken. Try another.");
         return;
       }
+      signedInNow = true;
       setStatus("Account created. Signed in as " + name + ".");
     } catch (e) {
       setStatus("Sign-in needs the internet. You can keep playing on this phone.");
     } finally {
       state.busy = false;
-      api.paint();
+      if (signedInNow) finishSuccessfulSignIn("Account created. Signed in as " + name + ".");
+      else api.paint();
     }
   }
   async function changePassword() {
@@ -7680,13 +7766,14 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
         html += passRow("Password", "createPassword", "new-password");
         html += "<p class='hint acctStrength'>" + esc(state.createPassword ? passwordStrength(state.createPassword).label : "Use at least 8 characters.") + "</p>";
         html += passRow("Confirm password", "createConfirm", "new-password");
-        html += "<div class='accountRow'><button type='button' class='acctCreate'>Create account</button></div>";
+        html += "<div class='accountRow'><button type='button' class='acctCreate'>" + (state.busy ? "Creating account..." : "Create account") + "</button></div>";
       } else {
         html += "<label>Username</label><input class='acctField' data-field='loginName' autocomplete='username' autocapitalize='off' spellcheck='false' maxlength='16'>";
         html += passRow("Password", "loginPassword", "current-password");
-        html += "<div class='accountRow'><button type='button' class='acctLogin'>Log in</button></div>";
+        html += "<div class='accountRow'><button type='button' class='acctLogin'>" + (state.busy ? "Signing in..." : "Log in") + "</button></div>";
         html += "<p class='privacy'>Forgot the password? Ask a grown-up to reset it. Kickoff cannot email a reset, because this account has no real email.</p>";
       }
+      html += "<p class='acctStatus' aria-live='polite'></p>";
       html += "<div class='accountRow'><button type='button' class='acctParentToggle'>Sign in with a parent's email instead</button></div>";
       html += "<div class='acctParent'" + (state.parentOpen ? "" : " hidden") + ">";
       if (native) {
@@ -7722,8 +7809,8 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
         html += "<div class='accountRow'><button type='button' class='acctUseCloud'>Use the account game on this phone</button></div>";
       }
       html += "<div class='accountRow'><button type='button' class='acctSignOut'>Log out</button></div>";
+      html += "<p class='acctStatus' aria-live='polite'></p>";
     }
-    html += "<p class='acctStatus' aria-live='polite'></p>";
     return html;
   }
   function paint(panel) {
@@ -7795,7 +7882,7 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
       }
       const done = function (result) {
         if (result && result.error) setStatus(friendlyAuthError(result.error));
-        else setStatus("Signed in. Checking the saved game...");
+        else finishSuccessfulSignIn("Signed in. Checking the saved game...");
       };
       const fail = function () { setStatus("That sign-in link did not work. Type the code from the email."); };
       if (code && client.auth.exchangeCodeForSession) {
@@ -7845,12 +7932,18 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
     api.paint();
   }
   function closeAccount() {
+    hideAccountOverlay();
+    if (matchRunning()) {
+      try {
+        if (typeof showScreen === "function" && document.getElementById("pauseScreen")) {
+          const pausedNow = typeof paused !== "undefined" ? !!paused : true;
+          showScreen(pausedNow ? "pauseScreen" : null);
+        }
+      } catch (e) { /* online pages restore their own screens */ }
+      return;
+    }
     if (typeof goToMenu === "function") goToMenu();
     else if (typeof showScreen === "function") showScreen("menu");
-    else {
-      const el = document.getElementById("accountScreen");
-      if (el) el.classList.add("hidden");
-    }
   }
   function wireAccount() {
     ensureAccountScreen();
@@ -7885,8 +7978,10 @@ const KICKOFF_APP_REDIRECT = "kickoff://login";
       + ".kickoffAccount .acctPass { display: flex; gap: 6px; align-items: center; }"
       + ".kickoffAccount .acctPass input { flex: 1 1 auto; min-width: 0; width: auto; }"
       + ".kickoffAccount .acctPeek, .kickoffAccount .acctSignOut, .kickoffAccount .acctUseCloud, .kickoffAccount .acctParentToggle { background: #243044; color: #fff; }"
-      + ".kickoffAccount .acctStatus { font-weight: 700; color: #fff; }"
+      + ".kickoffAccount .acctStatus { font-weight: 700; color: #fff; margin: 10px 0; }"
       + ".kickoffAccount .acctParent { margin-top: 8px; }"
+      + "#accountToast { position: fixed; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 90; max-width: min(420px, 92vw); background: #e8c547; color: #1a1404; font: 800 16px/1.3 \"Trebuchet MS\", Arial, sans-serif; padding: 10px 16px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }"
+      + "#accountToast[hidden] { display: none !important; }"
       + "#accountScreen { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; background: rgba(4,8,16,.72); padding: 12px; box-sizing: border-box; }"
       + "#accountScreen.hidden { display: none !important; }"
       + "#accountScreen .panel { width: min(520px, 94vw); max-height: 94vh; overflow: auto; text-align: left; background: #121a2b; color: #fff; border-radius: 18px; padding: 16px; box-sizing: border-box; }"
